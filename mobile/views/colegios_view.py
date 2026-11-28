@@ -16,6 +16,7 @@ from core.constants import (
     DESAPRUEBA_HASTA_DEFAULT,
     K_COLEGIOS,
     K_DESAPRUEBA_HASTA,
+    K_USAR_REDONDEO,
     K_DIRECCION,
     K_HORARIOS,
     K_REGIMEN,
@@ -23,6 +24,7 @@ from core.constants import (
     REGIMEN_TRIMESTRAL,
     normalizar_desaprueba_hasta,
     normalizar_regimen,
+    normalizar_usar_redondeo,
     obtener_nombre_regimen_visible,
 )
 from mobile.components.ledger_primitives import EmptyStateView, NotalyListRow
@@ -389,6 +391,7 @@ class ColegiosView(ft.Container):
             horarios: str,
             regimen: str = REGIMEN_TRIMESTRAL,
             desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
+            usar_redondeo: bool = True,
         ) -> bool:
             exito, msg = self.state.add_colegio(
                 nuevo_nombre,
@@ -396,6 +399,7 @@ class ColegiosView(ft.Container):
                 horarios,
                 regimen=regimen,
                 desaprueba_hasta=desaprueba_hasta,
+                usar_redondeo=usar_redondeo,
             )
             if exito:
                 self._build_ui()
@@ -419,6 +423,7 @@ class ColegiosView(ft.Container):
         hor_actual = data.get(K_HORARIOS, "")
         reg_actual = normalizar_regimen(data.get(K_REGIMEN))
         umbral_actual = normalizar_desaprueba_hasta(data.get(K_DESAPRUEBA_HASTA))
+        redondeo_actual = normalizar_usar_redondeo(data.get(K_USAR_REDONDEO), default=True)
 
         def _aplicar_actualizacion(
             nuevo_nombre: str,
@@ -426,6 +431,7 @@ class ColegiosView(ft.Container):
             nuevos_hor: str,
             nuevo_reg: str,
             nuevo_umbral: int,
+            nuevo_redondeo: bool = redondeo_actual,
         ) -> bool:
             exito, msg = self.state.update_colegio(
                 nombre_actual=nombre_actual,
@@ -434,6 +440,7 @@ class ColegiosView(ft.Container):
                 horarios=nuevos_hor,
                 regimen=nuevo_reg,
                 desaprueba_hasta=nuevo_umbral,
+                usar_redondeo=nuevo_redondeo,
             )
             if exito:
                 self._build_ui()
@@ -448,6 +455,7 @@ class ColegiosView(ft.Container):
             nuevos_hor: str,
             nuevo_reg: str = reg_actual,
             nuevo_umbral: int = umbral_actual,
+            nuevo_redondeo: bool = redondeo_actual,
         ) -> bool | str:
             nuevo_reg_norm = normalizar_regimen(nuevo_reg)
             # Validar duplicado contra todos los colegios reales (sin filtro de búsqueda)
@@ -498,7 +506,7 @@ class ColegiosView(ft.Container):
                 def _confirmar_cambio(_e=None) -> None:
                     _cerrar_conf()
                     _aplicar_actualizacion(
-                        nuevo_nombre, nueva_dir, nuevos_hor, nuevo_reg_norm, nuevo_umbral
+                        nuevo_nombre, nueva_dir, nuevos_hor, nuevo_reg_norm, nuevo_umbral, nuevo_redondeo
                     )
 
                 dlg_conf = NotalyCompactDialog(
@@ -518,7 +526,7 @@ class ColegiosView(ft.Container):
                 return "replaced"
 
             return _aplicar_actualizacion(
-                nuevo_nombre, nueva_dir, nuevos_hor, nuevo_reg_norm, nuevo_umbral
+                nuevo_nombre, nueva_dir, nuevos_hor, nuevo_reg_norm, nuevo_umbral, nuevo_redondeo
             )
 
         dlg = ColegioFormDialog(
@@ -528,6 +536,7 @@ class ColegiosView(ft.Container):
             horarios_actual=hor_actual,
             regimen_actual=reg_actual,
             desaprueba_hasta_actual=umbral_actual,
+            usar_redondeo_actual=redondeo_actual,
             modo_edicion=True,
             on_confirm=confirmar_edicion,
             page=self.app_page,

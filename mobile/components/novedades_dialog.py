@@ -23,6 +23,8 @@ from mobile.theme import (
 )
 
 _ICON_MAP: dict[str, ft.IconData] = {
+    "percent": ft.Icons.PERCENT_OUTLINED,
+    "backup": ft.Icons.BACKUP_OUTLINED,
     "calendar": ft.Icons.CALENDAR_MONTH_OUTLINED,
     "tune": ft.Icons.TUNE_OUTLINED,
     "rule": ft.Icons.RULE_OUTLINED,

@@ -13,7 +13,7 @@ from typing import Any
 
 import flet as ft
 
-from core.constants import DESAPRUEBA_HASTA_DEFAULT, obtener_corte_aprobacion
+from core.constants import DESAPRUEBA_HASTA_DEFAULT, normalizar_usar_redondeo, obtener_corte_aprobacion
 
 
 # ---------------------------------------------------------------------------
@@ -379,10 +379,12 @@ def get_grade_triad(
     value: Any,
     tokens: ThemeTokens,
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
+    usar_redondeo: bool = True,
 ) -> tuple[str, str, str]:
     """
     Retorna la tríada indivisible (bg, fg, border) correspondiente a una nota
-    numérica según el umbral configurable (por defecto 5 -> corte 5.50).
+    numérica según el umbral configurable (por defecto 5 -> corte 5.50 con redondeo,
+    6.00 sin redondeo).
     """
     if value is None or str(value).strip() in ("", "--", "-"):
         return (tokens.empty_bg, tokens.empty_fg, tokens.empty_border)
@@ -390,7 +392,7 @@ def get_grade_triad(
         num = float(str(value).replace(",", "."))
     except (ValueError, TypeError):
         return (tokens.empty_bg, tokens.empty_fg, tokens.empty_border)
-    corte = obtener_corte_aprobacion(desaprueba_hasta)
+    corte = obtener_corte_aprobacion(desaprueba_hasta, usar_redondeo=usar_redondeo)
     if num >= corte:
         return (tokens.pass_bg, tokens.pass_fg, tokens.pass_border)
     return (tokens.fail_bg, tokens.fail_fg, tokens.fail_border)
@@ -401,10 +403,16 @@ def get_grade_tone(
     is_dark: bool = False,
     tokens: ThemeTokens | None = None,
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
+    usar_redondeo: bool = True,
 ) -> tuple[str, str]:
     """Devuelve el par semántico (bg, fg) para una nota o promedio."""
     tok = tokens if isinstance(tokens, ThemeTokens) else (DARK_TOKENS if is_dark else LIGHT_TOKENS)
-    bg, fg, _ = get_grade_triad(value, tok, desaprueba_hasta=desaprueba_hasta)
+    bg, fg, _ = get_grade_triad(
+        value,
+        tok,
+        desaprueba_hasta=desaprueba_hasta,
+        usar_redondeo=usar_redondeo,
+    )
     return (bg, fg)
 
 

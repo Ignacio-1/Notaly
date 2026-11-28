@@ -25,6 +25,7 @@ from .constants import (
     K_REGIMEN,
     K_TRIMESTRES,
     K_USAR_RECUPERATORIO,
+    K_USAR_REDONDEO,
     NOMBRES_TRIMESTRES,
     NOMBRES_COLUMNAS_DEFAULT,
     REGIMEN_CUATRIMESTRAL,
@@ -32,10 +33,13 @@ from .constants import (
     crear_nombres_columnas_default,
     formatear_criterio_resumen,
     formatear_fecha,
+    formatear_nota,
     normalizar_desaprueba_hasta,
     normalizar_regimen,
     normalizar_usar_recuperatorio,
+    normalizar_usar_redondeo,
     obtener_claves_periodos,
+    obtener_corte_aprobacion,
     obtener_etiqueta_periodo_por_indice,
     obtener_etiquetas_periodos,
     obtener_nombre_regimen_visible,
@@ -71,7 +75,7 @@ def formatear_nota_entera(val: Any, default: str = "-") -> str:
 
 
 def _resolver_criterio_curso(curso_data: dict | None, regimen: str | None = None) -> dict:
-    """Resuelve régimen, umbral y recuperatorio efectivos de un curso de forma retrocompatible."""
+    """Resuelve régimen, umbral, redondeo y recuperatorio efectivos de un curso de forma retrocompatible."""
     data = curso_data if isinstance(curso_data, dict) else {}
     reg = normalizar_regimen(regimen if regimen is not None else data.get(K_REGIMEN))
     umbral = normalizar_desaprueba_hasta(
@@ -79,15 +83,19 @@ def _resolver_criterio_curso(curso_data: dict | None, regimen: str | None = None
         default=DESAPRUEBA_HASTA_DEFAULT,
     )
     usar_rec = normalizar_usar_recuperatorio(data.get(K_USAR_RECUPERATORIO), default=True)
+    usar_red = normalizar_usar_redondeo(data.get(K_USAR_REDONDEO), default=True)
     return {
         "regimen": reg,
         "desaprueba_hasta": umbral,
         "nota_minima_aprobacion": obtener_nota_minima_aprobacion(umbral),
+        "corte": obtener_corte_aprobacion(umbral, usar_redondeo=usar_red),
         "usar_recuperatorio": usar_rec,
+        "usar_redondeo": usar_red,
         "resumen": formatear_criterio_resumen(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         ),
     }
 
@@ -124,6 +132,7 @@ def exportar_a_texto(
         reg = criterio["regimen"]
         umbral = criterio["desaprueba_hasta"]
         usar_rec = criterio["usar_recuperatorio"]
+        usar_red = criterio["usar_redondeo"]
         claves_periodos = obtener_claves_periodos(reg)
         etiquetas_periodos = obtener_etiquetas_periodos(reg, incluir_anual=False)
         lbl_prom_periodo = "Promedio Cuatrimestral" if reg == REGIMEN_CUATRIMESTRAL else "Promedio Trimestral"
@@ -148,6 +157,7 @@ def exportar_a_texto(
                     regimen=reg,
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
+                    usar_redondeo=usar_red,
                 )
 
                 for indice, clave_periodo in enumerate(claves_periodos):
@@ -168,18 +178,18 @@ def exportar_a_texto(
 
                     prom_crudo = resultados["promedios_crudos_redondeados"][indice]
                     if prom_crudo is not None:
-                        f.write(f"    => {lbl_prom_periodo}: {formatear_nota_entera(prom_crudo)}\n")
+                        f.write(f"    => {lbl_prom_periodo}: {formatear_nota(prom_crudo, usar_redondeo=usar_red)}\n")
                     f.write("\n")
 
                 f.write("  RESUMEN FINAL:\n")
                 for indice, etiqueta in enumerate(etiquetas_periodos):
                     nota_final = resultados["notas_finales_redondeadas"][indice]
                     if nota_final is not None:
-                        f.write(f"    - Final {etiqueta}: {formatear_nota_entera(nota_final)}\n")
+                        f.write(f"    - Final {etiqueta}: {formatear_nota(nota_final, usar_redondeo=usar_red)}\n")
 
                 nota_total = resultados["nota_final_total_redondeada"]
                 if nota_total is not None:
-                    f.write(f"    => NOTA FINAL TOTAL: {formatear_nota_entera(nota_total)}\n")
+                    f.write(f"    => NOTA FINAL TOTAL: {formatear_nota(nota_total, usar_redondeo=usar_red)}\n")
 
                 f.write("\n" + "=" * 60 + "\n\n")
 
@@ -202,6 +212,7 @@ def exportar_a_csv(
         reg = criterio["regimen"]
         umbral = criterio["desaprueba_hasta"]
         usar_rec = criterio["usar_recuperatorio"]
+        usar_red = criterio["usar_redondeo"]
         claves_periodos = obtener_claves_periodos(reg)
         prefijo = obtener_prefijo_periodo(reg)
         cols_por_periodo = [_obtener_columnas_periodo(curso_data, k) for k in claves_periodos]
@@ -238,6 +249,7 @@ def exportar_a_csv(
                     regimen=reg,
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
+                    usar_redondeo=usar_red,
                 )
 
                 for indice, clave_periodo in enumerate(claves_periodos):
@@ -251,15 +263,15 @@ def exportar_a_csv(
                         row.append(formatear_nota_entera(valor_recuperatorio, default=""))
 
                     promedio_crudo_periodo = resultados["promedios_crudos_redondeados"][indice]
-                    row.append(formatear_nota_entera(promedio_crudo_periodo, default=""))
+                    row.append(formatear_nota(promedio_crudo_periodo, usar_redondeo=usar_red, default=""))
 
                 row.extend([
-                    formatear_nota_entera(p, default="")
+                    formatear_nota(p, usar_redondeo=usar_red, default="")
                     for p in resultados["notas_finales_redondeadas"][:len(claves_periodos)]
                 ])
 
                 nota_total = resultados["nota_final_total_redondeada"]
-                row.append(formatear_nota_entera(nota_total, default=""))
+                row.append(formatear_nota(nota_total, usar_redondeo=usar_red, default=""))
                 writer.writerow(row)
 
         return True, None
@@ -428,8 +440,9 @@ def _exportar_notas_pdf_seccionado(
     """
     reg = criterio["regimen"]
     umbral = criterio["desaprueba_hasta"]
-    nota_min = criterio["nota_minima_aprobacion"]
+    corte = criterio["corte"]
     usar_rec = criterio["usar_recuperatorio"]
+    usar_red = criterio["usar_redondeo"]
     prefijo = obtener_prefijo_periodo(reg)
     num_alumnos = len(alumnos_ordenados)
 
@@ -447,6 +460,7 @@ def _exportar_notas_pdf_seccionado(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
 
     if paginado:
@@ -517,8 +531,8 @@ def _exportar_notas_pdf_seccionado(
                     pdf.cell(w_nota, row_h, formatear_nota_entera(val), border=1, align="C")
 
                 prom_crudo = res["promedios_crudos_redondeados"][p_idx]
-                pdf.set_text_color(220, 50, 50) if (prom_crudo is not None and prom_crudo < nota_min) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_prom, row_h, formatear_nota_entera(prom_crudo), border=1, align="C")
+                pdf.set_text_color(220, 50, 50) if (prom_crudo is not None and prom_crudo < corte) else pdf.set_text_color(0, 0, 0)
+                pdf.cell(w_prom, row_h, formatear_nota(prom_crudo, usar_redondeo=usar_red), border=1, align="C")
                 pdf.set_text_color(0, 0, 0)
 
                 if usar_rec:
@@ -527,8 +541,8 @@ def _exportar_notas_pdf_seccionado(
 
                 nota_final = res["notas_finales_redondeadas"][p_idx]
                 pdf.set_font("helvetica", "B", font_size)
-                pdf.set_text_color(220, 50, 50) if (nota_final is not None and nota_final < nota_min) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_final, row_h, formatear_nota_entera(nota_final), border=1, align="C")
+                pdf.set_text_color(220, 50, 50) if (nota_final is not None and nota_final < corte) else pdf.set_text_color(0, 0, 0)
+                pdf.cell(w_final, row_h, formatear_nota(nota_final, usar_redondeo=usar_red), border=1, align="C")
                 pdf.set_font("helvetica", "", font_size)
                 pdf.set_text_color(0, 0, 0)
                 pdf.ln()
@@ -574,16 +588,16 @@ def _exportar_notas_pdf_seccionado(
 
             notas_per = res["notas_finales_redondeadas"][:len(claves_periodos)]
             for nf in notas_per:
-                pdf.set_text_color(220, 50, 50) if (nf is not None and nf < nota_min) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_per_f, row_h, formatear_nota_entera(nf), border=1, align="C")
+                pdf.set_text_color(220, 50, 50) if (nf is not None and nf < corte) else pdf.set_text_color(0, 0, 0)
+                pdf.cell(w_per_f, row_h, formatear_nota(nf, usar_redondeo=usar_red), border=1, align="C")
 
             nota_total = res["nota_final_total_redondeada"]
             pdf.set_font("helvetica", "B", font_size)
-            pdf.set_text_color(220, 50, 50) if (nota_total is not None and nota_total < nota_min) else pdf.set_text_color(0, 0, 0)
-            pdf.cell(w_tot_f, row_h, formatear_nota_entera(nota_total), border=1, align="C")
+            pdf.set_text_color(220, 50, 50) if (nota_total is not None and nota_total < corte) else pdf.set_text_color(0, 0, 0)
+            pdf.cell(w_tot_f, row_h, formatear_nota(nota_total, usar_redondeo=usar_red), border=1, align="C")
 
             if all(nf is not None for nf in notas_per) and nota_total is not None:
-                if nota_total >= nota_min:
+                if nota_total >= corte:
                     pdf.set_text_color(16, 185, 129)
                     cond_txt = "Aprobado"
                 else:
@@ -620,8 +634,9 @@ def exportar_a_pdf(
         criterio = _resolver_criterio_curso(curso_data, regimen)
         reg = criterio["regimen"]
         umbral = criterio["desaprueba_hasta"]
-        nota_min = criterio["nota_minima_aprobacion"]
+        corte = criterio["corte"]
         usar_rec = criterio["usar_recuperatorio"]
+        usar_red = criterio["usar_redondeo"]
         claves_periodos = obtener_claves_periodos(reg)
         etiquetas_periodos = obtener_etiquetas_periodos(reg, incluir_anual=False)
         cols_por_periodo = [_obtener_columnas_periodo(curso_data, k) for k in claves_periodos]
@@ -635,9 +650,9 @@ def exportar_a_pdf(
         w_n = 8.0
         w_nombre_base = 55.0 if paginado else 45.0
         w_t_p = 9.0
-        w_t_pr = 10.0
+        w_t_pr = 10.0 if usar_red else 12.0
         w_t_re = 11.0 if usar_rec else 0.0
-        w_f_p = 10.0
+        w_f_p = 10.0 if usar_red else 12.0
         w_f_t = 14.0
 
         ancho_periodos = sum(len(cols) * w_t_p + w_t_pr + w_t_re for cols in cols_por_periodo)
@@ -716,6 +731,7 @@ def exportar_a_pdf(
                         regimen=reg,
                         desaprueba_hasta=umbral,
                         usar_recuperatorio=usar_rec,
+                        usar_redondeo=usar_red,
                     )
 
                     for indice, clave_periodo in enumerate(claves_periodos):
@@ -727,8 +743,8 @@ def exportar_a_pdf(
                             pdf.cell(col_widths["t_p"], row_height, formatear_nota_entera(val), border=1, align="C")
 
                         prom_crudo = resultados["promedios_crudos_redondeados"][indice]
-                        pdf.set_text_color(220, 50, 50) if prom_crudo is not None and prom_crudo < nota_min else pdf.set_text_color(0, 0, 0)
-                        pdf.cell(col_widths["t_pr"], row_height, formatear_nota_entera(prom_crudo), border=1, align="C")
+                        pdf.set_text_color(220, 50, 50) if prom_crudo is not None and prom_crudo < corte else pdf.set_text_color(0, 0, 0)
+                        pdf.cell(col_widths["t_pr"], row_height, formatear_nota(prom_crudo, usar_redondeo=usar_red), border=1, align="C")
                         pdf.set_text_color(0, 0, 0)
 
                         if usar_rec:
@@ -737,13 +753,13 @@ def exportar_a_pdf(
 
                     for indice in range(len(claves_periodos)):
                         nota_final = resultados["notas_finales_redondeadas"][indice]
-                        pdf.set_text_color(220, 50, 50) if nota_final is not None and nota_final < nota_min else pdf.set_text_color(0, 0, 0)
-                        pdf.cell(col_widths["f_p"], row_height, formatear_nota_entera(nota_final), border=1, align="C")
+                        pdf.set_text_color(220, 50, 50) if nota_final is not None and nota_final < corte else pdf.set_text_color(0, 0, 0)
+                        pdf.cell(col_widths["f_p"], row_height, formatear_nota(nota_final, usar_redondeo=usar_red), border=1, align="C")
 
                     nota_total = resultados["nota_final_total_redondeada"]
-                    pdf.set_text_color(220, 50, 50) if nota_total is not None and nota_total < nota_min else pdf.set_text_color(0, 0, 0)
+                    pdf.set_text_color(220, 50, 50) if nota_total is not None and nota_total < corte else pdf.set_text_color(0, 0, 0)
                     pdf.set_font("helvetica", "B", font_size)
-                    pdf.cell(col_widths["f_t"], row_height, formatear_nota_entera(nota_total), border=1, align="C")
+                    pdf.cell(col_widths["f_t"], row_height, formatear_nota(nota_total, usar_redondeo=usar_red), border=1, align="C")
                     pdf.set_font("helvetica", "", font_size)
                     pdf.set_text_color(0, 0, 0)
 
@@ -1096,8 +1112,9 @@ def formatear_notas_trimestre_whatsapp(
     criterio = _resolver_criterio_curso(curso_data, regimen)
     reg = criterio["regimen"]
     umbral = criterio["desaprueba_hasta"]
-    nota_min = criterio["nota_minima_aprobacion"]
+    corte = criterio["corte"]
     usar_rec = criterio["usar_recuperatorio"]
+    usar_red = criterio["usar_redondeo"]
     claves_periodos = obtener_claves_periodos(reg)
 
     indice_trimestre = max(0, min(int(indice_trimestre), len(claves_periodos) - 1))
@@ -1148,6 +1165,7 @@ def formatear_notas_trimestre_whatsapp(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
         nota_final = calcs["notas_finales_redondeadas"][indice_trimestre]
 
@@ -1160,7 +1178,7 @@ def formatear_notas_trimestre_whatsapp(
             if nota_final is None:
                 emoji = "⚪"
                 cant_vacios += 1
-            elif nota_final >= nota_min:
+            elif nota_final >= corte:
                 emoji = "🟢"
                 cant_aprob += 1
                 notas_finales_validas.append(nota_final)
@@ -1169,7 +1187,7 @@ def formatear_notas_trimestre_whatsapp(
                 cant_desap += 1
                 notas_finales_validas.append(nota_final)
 
-            nota_final_str = formatear_nota_entera(nota_final)
+            nota_final_str = formatear_nota(nota_final, usar_redondeo=usar_red)
             lineas.append(f"   • {detalle} ➔ {emoji} *Final: {nota_final_str}*")
         lineas.append("")
 
@@ -1180,7 +1198,7 @@ def formatear_notas_trimestre_whatsapp(
 
     if notas_finales_validas:
         prom_num = sum(notas_finales_validas) / len(notas_finales_validas)
-        prom_gen = formatear_nota_entera(prom_num)
+        prom_gen = formatear_nota(prom_num, usar_redondeo=usar_red)
     else:
         prom_gen = "-"
 
@@ -1215,8 +1233,9 @@ def formatear_notas_anual_whatsapp(
     criterio = _resolver_criterio_curso(curso_data, regimen)
     reg = criterio["regimen"]
     umbral = criterio["desaprueba_hasta"]
-    nota_min = criterio["nota_minima_aprobacion"]
+    corte = criterio["corte"]
     usar_rec = criterio["usar_recuperatorio"]
+    usar_red = criterio["usar_redondeo"]
     claves_periodos = obtener_claves_periodos(reg)
     prefijo = obtener_prefijo_periodo(reg)
 
@@ -1247,18 +1266,19 @@ def formatear_notas_anual_whatsapp(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
 
         notas_activas = calcs["notas_finales_redondeadas"][:len(claves_periodos)]
         total = calcs["nota_final_total_redondeada"]
 
         segmentos = [
-            f"{prefijo}{i + 1}: {formatear_nota_entera(nf, default='--')}"
+            f"{prefijo}{i + 1}: {formatear_nota(nf, usar_redondeo=usar_red, default='--')}"
             for i, nf in enumerate(notas_activas)
         ]
 
         if all(nf is not None for nf in notas_activas) and total is not None:
-            if total >= nota_min:
+            if total >= corte:
                 emoji = "🟢"
                 condicion = "(Aprobado)"
                 cant_aprob += 1
@@ -1266,13 +1286,13 @@ def formatear_notas_anual_whatsapp(
                 emoji = "🔴"
                 condicion = "(Desaprobado)"
                 cant_desap += 1
-            total_str = formatear_nota_entera(total)
+            total_str = formatear_nota(total, usar_redondeo=usar_red)
             estado_al = f"{emoji} *Final: {total_str}* {condicion}"
             notas_finales_validas.append(total)
         else:
             cant_pend += 1
             if total is not None:
-                total_str = formatear_nota_entera(total)
+                total_str = formatear_nota(total, usar_redondeo=usar_red)
                 notas_finales_validas.append(total)
             else:
                 total_str = "-"
@@ -1289,7 +1309,7 @@ def formatear_notas_anual_whatsapp(
 
     if notas_finales_validas:
         prom_num = sum(notas_finales_validas) / len(notas_finales_validas)
-        prom_gen = formatear_nota_entera(prom_num)
+        prom_gen = formatear_nota(prom_num, usar_redondeo=usar_red)
     else:
         prom_gen = "-"
 
@@ -1549,8 +1569,10 @@ def _etiqueta_criterio_corto_curso(criterio_c: dict | None) -> str:
     c = criterio_c if isinstance(criterio_c, dict) else {}
     umbral = normalizar_desaprueba_hasta(c.get("desaprueba_hasta"), default=DESAPRUEBA_HASTA_DEFAULT)
     usar_rec = normalizar_usar_recuperatorio(c.get("usar_recuperatorio"), default=True)
+    usar_red = normalizar_usar_redondeo(c.get("usar_redondeo"), default=True)
     rec_tag = "c/Rec" if usar_rec else "s/Rec"
-    return f"Apr {umbral + 1}-10 ({rec_tag})"
+    red_tag = "Red" if usar_red else "Dec"
+    return f"Apr {umbral + 1}-10 ({rec_tag},{red_tag})"
 
 
 def _resolver_rangos_pdf_histograma(histograma: dict, desaprueba_hasta: int) -> list[tuple[str, str, tuple[int, int, int]]]:
@@ -1656,6 +1678,7 @@ def exportar_estadisticas_a_pdf(
             default=DESAPRUEBA_HASTA_DEFAULT,
         )
         usar_rec_meta = normalizar_usar_recuperatorio(criterio_meta.get("usar_recuperatorio"), default=True)
+        usar_red_meta = normalizar_usar_redondeo(criterio_meta.get("usar_redondeo"), default=True)
         criterios_hetero = bool(
             rendimiento_meta.get("criterios_heterogeneos")
             or rendimiento_meta.get("umbrales_heterogeneos")
@@ -1669,6 +1692,7 @@ def exportar_estadisticas_a_pdf(
                     regimen=reg_meta,
                     desaprueba_hasta=umbral_meta,
                     usar_recuperatorio=usar_rec_meta,
+                    usar_redondeo=usar_red_meta,
                     incluir_corte=True,
                 )
             )
@@ -1687,6 +1711,7 @@ def exportar_estadisticas_a_pdf(
                         regimen=reg_meta,
                         desaprueba_hasta=umbral_meta,
                         usar_recuperatorio=usar_rec_meta,
+                        usar_redondeo=usar_red_meta,
                         incluir_corte=True,
                     )
                 )
@@ -1744,12 +1769,17 @@ def exportar_estadisticas_a_pdf(
                 start_x = pdf.l_margin
                 start_y = pdf.get_y()
 
+                prom_str = (
+                    (f"{prom:.2f}" if usar_red_meta else f"{prom:.2f}".replace(".", ","))
+                    if prom is not None
+                    else "--"
+                )
                 kpis = [
                     ("TOTAL ALUMNOS", f"{total_alumnos}", (30, 41, 59)),
                     ("APROBADOS", f"{aprobados_cant} ({aprobados_pct:.1f}%)", (16, 185, 129)),
                     ("DESAPROBADOS", f"{desaprobados_cant} ({desaprobados_pct:.1f}%)", (239, 68, 68)),
                     ("PENDIENTES", f"{pendientes_cant} ({pendientes_pct:.1f}%)", (245, 158, 11)),
-                    ("PROMEDIO", f"{prom:.2f}" if prom is not None else "--", (37, 99, 235)),
+                    ("PROMEDIO", prom_str, (37, 99, 235)),
                 ]
 
                 for i, (label, val, color) in enumerate(kpis):
@@ -1936,7 +1966,7 @@ def exportar_estadisticas_a_pdf(
                             al_nom = al.get("nombre", f"Alumno #{al_id}")
                             cond = str(al.get("condicion", "pendiente")).lower()
                             nota_val = al.get("nota_final")
-                            nota_str = formatear_nota_entera(nota_val, default="-")
+                            nota_str = formatear_nota(nota_val, usar_redondeo=usar_red_meta, default="-")
 
                             pdf.set_font("helvetica", "", 7.5)
                             pdf.set_text_color(30, 41, 59)

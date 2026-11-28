@@ -47,6 +47,7 @@ from core.constants import (
     K_REGIMEN,
     K_DESAPRUEBA_HASTA,
     K_USAR_RECUPERATORIO,
+    K_USAR_REDONDEO,
     REGIMEN_TRIMESTRAL,
     REGIMEN_CUATRIMESTRAL,
     DESAPRUEBA_HASTA_DEFAULT,
@@ -61,6 +62,7 @@ from core.constants import (
     normalizar_regimen,
     normalizar_desaprueba_hasta,
     normalizar_usar_recuperatorio,
+    normalizar_usar_redondeo,
     obtener_claves_periodos,
     obtener_notas_periodo_ordenadas,
     aplicar_notas_periodo_ordenadas,
@@ -521,6 +523,13 @@ class AppState:
             return DESAPRUEBA_HASTA_DEFAULT
         return normalizar_desaprueba_hasta(self.data[K_COLEGIOS][col].get(K_DESAPRUEBA_HASTA))
 
+    def get_usar_redondeo_colegio(self, nombre: str | None = None) -> bool:
+        """Retorna la sugerencia de redondeo automático del colegio (default True)."""
+        col = nombre or self.selected_colegio
+        if not col or col not in self.data.get(K_COLEGIOS, {}):
+            return True
+        return normalizar_usar_redondeo(self.data[K_COLEGIOS][col].get(K_USAR_REDONDEO), default=True)
+
     def contar_notas_tercer_trimestre_colegio(self, nombre: str | None = None) -> int:
         """Cuenta cuántos alumnos del colegio tienen al menos una nota cargada en el 3° Trimestre."""
         col = nombre or self.selected_colegio
@@ -550,8 +559,9 @@ class AppState:
         *,
         regimen: str = REGIMEN_TRIMESTRAL,
         desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
+        usar_redondeo: bool = True,
     ) -> tuple[bool, str]:
-        """Crea un nuevo colegio con dirección, horarios, régimen y umbral por defecto."""
+        """Crea un nuevo colegio con dirección, horarios, régimen, umbral y redondeo sugerido."""
         nombre = nombre.strip()
         if not nombre:
             return False, "El nombre del colegio no puede estar vacío."
@@ -564,6 +574,7 @@ class AppState:
             K_HORARIOS: (horarios or "").strip(),
             K_REGIMEN: normalizar_regimen(regimen),
             K_DESAPRUEBA_HASTA: normalizar_desaprueba_hasta(desaprueba_hasta),
+            K_USAR_REDONDEO: normalizar_usar_redondeo(usar_redondeo, default=True),
         }
         self.save_data()
         return True, "Colegio creado exitosamente."
@@ -577,6 +588,7 @@ class AppState:
         *,
         regimen: str | None = None,
         desaprueba_hasta: int | None = None,
+        usar_redondeo: bool | None = None,
     ) -> tuple[bool, str]:
         """
         Actualiza el nombre, dirección, horarios, régimen y umbral default de un colegio.
@@ -611,6 +623,8 @@ class AppState:
                     self.estadisticas_periodo = 0
         if desaprueba_hasta is not None:
             col_dict[K_DESAPRUEBA_HASTA] = normalizar_desaprueba_hasta(desaprueba_hasta)
+        if usar_redondeo is not None:
+            col_dict[K_USAR_REDONDEO] = normalizar_usar_redondeo(usar_redondeo, default=True)
 
         # Si cambió el nombre (incluso por diferencias de mayúsculas/minúsculas o palabras distintas)
         if nuevo_nombre != nombre_actual:
@@ -635,6 +649,7 @@ class AppState:
             K_HORARIOS: col_dict.get(K_HORARIOS, ""),
             K_REGIMEN: normalizar_regimen(col_dict.get(K_REGIMEN)),
             K_DESAPRUEBA_HASTA: normalizar_desaprueba_hasta(col_dict.get(K_DESAPRUEBA_HASTA)),
+            K_USAR_REDONDEO: normalizar_usar_redondeo(col_dict.get(K_USAR_REDONDEO), default=True),
             K_CURSOS: col_dict.get(K_CURSOS, {}),
         }
 
@@ -690,6 +705,7 @@ class AppState:
         cantidad_notas: int = DEFAULT_NOTAS_PERIODO,
         desaprueba_hasta: int | None = None,
         usar_recuperatorio: bool = True,
+        usar_redondeo: bool | None = None,
     ) -> tuple[bool, str]:
         """
         Crea un nuevo curso dentro de un colegio con cantidad inicial de alumnos, horario,
@@ -729,6 +745,12 @@ class AppState:
             else normalizar_desaprueba_hasta(desaprueba_hasta, default=umbral_default_col)
         )
         recup_curso = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
+        redondeo_default_col = normalizar_usar_redondeo(colegio_data.get(K_USAR_REDONDEO), default=True)
+        redondeo_curso = (
+            redondeo_default_col
+            if usar_redondeo is None
+            else normalizar_usar_redondeo(usar_redondeo, default=redondeo_default_col)
+        )
 
         alumnos_dict = {}
         if cantidad_alumnos > 0:
@@ -750,6 +772,7 @@ class AppState:
             K_CLASES: {},
             K_DESAPRUEBA_HASTA: umbral_curso,
             K_USAR_RECUPERATORIO: recup_curso,
+            K_USAR_REDONDEO: redondeo_curso,
         }
         self.save_data()
         return True, "Curso creado exitosamente."
@@ -764,6 +787,11 @@ class AppState:
         curso_dict = self.get_curso_data(colegio, curso)
         return normalizar_usar_recuperatorio(curso_dict.get(K_USAR_RECUPERATORIO), default=True)
 
+    def get_usar_redondeo_curso(self, colegio: str | None = None, curso: str | None = None) -> bool:
+        """Indica si el curso utiliza redondeo automático al entero. Default legacy: True."""
+        curso_dict = self.get_curso_data(colegio, curso)
+        return normalizar_usar_redondeo(curso_dict.get(K_USAR_REDONDEO), default=True)
+
     def get_config_evaluativa_curso(self, colegio: str | None = None, curso: str | None = None) -> dict:
         """Retorna la configuración evaluativa consolidada del curso y su colegio."""
         c_col = colegio or self.selected_colegio
@@ -774,10 +802,31 @@ class AppState:
             K_REGIMEN: reg,
             K_DESAPRUEBA_HASTA: self.get_desaprueba_hasta_curso(c_col, c_cur),
             K_USAR_RECUPERATORIO: self.get_usar_recuperatorio_curso(c_col, c_cur),
+            K_USAR_REDONDEO: self.get_usar_redondeo_curso(c_col, c_cur),
             "notas_por_periodo": {
                 k: len(self.get_nombres_columnas(c_col, c_cur, k)) for k in claves
             },
         }
+
+    def contar_notas_cargadas_curso(self, colegio: str | None = None, curso: str | None = None) -> int:
+        """Cuenta cuántas calificaciones individuales (regulares o recuperatorio) hay cargadas en el curso."""
+        curso_dict = self.get_curso_data(colegio, curso)
+        if not curso_dict:
+            return 0
+        total = 0
+        for al_data in (curso_dict.get(K_ALUMNOS, {}) or {}).values():
+            if not isinstance(al_data, dict):
+                continue
+            trims = al_data.get(K_TRIMESTRES, {}) or {}
+            for t_key in NOMBRES_TRIMESTRES:
+                t_val = trims.get(t_key, {}) or {}
+                princ = t_val.get(K_PRINCIPALES) or []
+                ext = t_val.get(K_EXTRAS) or []
+                total += sum(1 for v in princ if v is not None)
+                total += sum(1 for v in ext if v is not None)
+                if t_val.get(K_RECUPERATORIO) is not None:
+                    total += 1
+        return total
 
     def contar_notas_recuperatorio_curso(self, colegio: str | None = None, curso: str | None = None) -> int:
         """Cuenta cuántas calificaciones de recuperatorio existen cargadas en el curso."""
@@ -802,10 +851,11 @@ class AppState:
         *,
         desaprueba_hasta: int | None = None,
         usar_recuperatorio: bool | None = None,
+        usar_redondeo: bool | None = None,
         horario: str | None = None,
     ) -> tuple[bool, str]:
         """
-        Actualiza umbral de desaprobación, uso de recuperatorio y/u horario de un curso.
+        Actualiza umbral de desaprobación, uso de recuperatorio, redondeo y/u horario de un curso.
         Desactivar el recuperatorio NUNCA elimina las notas de recuperatorio previas.
         """
         c_col = colegio or self.selected_colegio
@@ -817,6 +867,8 @@ class AppState:
             curso_dict[K_DESAPRUEBA_HASTA] = normalizar_desaprueba_hasta(desaprueba_hasta)
         if usar_recuperatorio is not None:
             curso_dict[K_USAR_RECUPERATORIO] = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
+        if usar_redondeo is not None:
+            curso_dict[K_USAR_REDONDEO] = normalizar_usar_redondeo(usar_redondeo, default=True)
         if horario is not None:
             curso_dict[K_HORARIO] = (horario or "").strip()
         self.curso_roster_version += 1

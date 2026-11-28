@@ -33,6 +33,7 @@ from .constants import (
     K_REGIMEN,
     K_TRIMESTRES,
     K_USAR_RECUPERATORIO,
+    K_USAR_REDONDEO,
     NOTA_MAXIMA,
     NOTA_MINIMA_APROBACION,
     REGIMEN_TRIMESTRAL,
@@ -41,6 +42,7 @@ from .constants import (
     normalizar_desaprueba_hasta,
     normalizar_regimen,
     normalizar_usar_recuperatorio,
+    normalizar_usar_redondeo,
     obtener_nota_minima_aprobacion,
     parsear_fecha_para_orden,
 )
@@ -180,10 +182,11 @@ def obtener_alumnos_desaprobados_anual(
     regimen: str | None = None,
     desaprueba_hasta: int | None = None,
     usar_recuperatorio: bool | None = None,
+    usar_redondeo: bool | None = None,
 ) -> set[str]:
     """
-    Identifica los IDs de alumnos del curso cuyo promedio anual redondeado
-    es desaprobado (<= desaprueba_hasta del curso; default <= 5, es decir < 6).
+    Identifica los IDs de alumnos del curso cuyo promedio anual
+    es desaprobado (< corte del curso; con redondeo <= X, sin redondeo < X+1).
     Solo lectura sobre `curso_data["alumnos"]` para resaltado en el selector.
     """
     desaprobados: set[str] = set()
@@ -201,7 +204,11 @@ def obtener_alumnos_desaprobados_anual(
         usar_recuperatorio if usar_recuperatorio is not None else curso_data.get(K_USAR_RECUPERATORIO, True),
         default=True,
     )
-    nota_min_aprob = obtener_nota_minima_aprobacion(umbral)
+    usar_red = normalizar_usar_redondeo(
+        usar_redondeo if usar_redondeo is not None else curso_data.get(K_USAR_REDONDEO, True),
+        default=True,
+    )
+    corte_anual = obtener_nota_minima_aprobacion(umbral)
 
     for al_id, al_data in alumnos.items():
         if not isinstance(al_data, dict):
@@ -214,9 +221,10 @@ def obtener_alumnos_desaprobados_anual(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
         nota_anual = calcs.get("nota_final_total_redondeada")
-        if nota_anual is not None and nota_anual < nota_min_aprob:
+        if nota_anual is not None and nota_anual < corte_anual:
             desaprobados.add(str(al_id))
     return desaprobados
 

@@ -5,6 +5,9 @@ Define las claves de la estructura de datos JSON, nombres de trimestres,
 valores por defecto y constantes numéricas utilizadas en toda la aplicación.
 """
 
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import math
+
 # --- Claves de la estructura de datos JSON ---
 K_COLEGIOS = "colegios"
 K_CURSOS = "cursos"
@@ -38,6 +41,7 @@ K_PERIODOS_INTENSIFICACION = "periodos_intensificacion"
 K_REGIMEN = "regimen"
 K_DESAPRUEBA_HASTA = "desaprueba_hasta"
 K_USAR_RECUPERATORIO = "usar_recuperatorio"
+K_USAR_REDONDEO = "usar_redondeo"
 
 # --- Régimen evaluativo y configuración por colegio/curso (SPEC-035) ---
 REGIMEN_TRIMESTRAL = "trimestral"
@@ -200,9 +204,77 @@ def normalizar_usar_recuperatorio(valor: object = None, default: bool = True) ->
     return bool(valor)
 
 
-def obtener_corte_aprobacion(desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT) -> float:
-    """Retorna el punto de corte decimal X + 0.50 (p. ej. 5 -> 5.50)."""
-    return normalizar_desaprueba_hasta(desaprueba_hasta) + 0.50
+def normalizar_usar_redondeo(valor: object = None, default: bool = True) -> bool:
+    """Normaliza la bandera opcional de redondeo automático (ausente -> True por retrocompatibilidad)."""
+    if valor is None:
+        return bool(default)
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, str):
+        low = valor.strip().lower()
+        if low in ("false", "0", "no", "off"):
+            return False
+        if low in ("true", "1", "si", "sí", "on"):
+            return True
+        return bool(default)
+    return bool(valor)
+
+
+def redondear_2_decimales(numero: float | int | Decimal | None) -> float | None:
+    """Redondea al segundo decimal usando Decimal + ROUND_HALF_UP."""
+    if numero is None or isinstance(numero, bool):
+        return None
+    try:
+        d = Decimal(str(numero)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return float(d)
+    except (ValueError, TypeError, InvalidOperation):
+        return None
+
+
+def formatear_nota(
+    valor: object,
+    usar_redondeo: object = True,
+    default: str = "-",
+) -> str:
+    """
+    Formatea una calificación según `usar_redondeo`:
+    - True: entero 1..10 (`floor(n + 0.5)`).
+    - False: 2 decimales fijos con coma decimal (ej. '6,67', '7,00', '10,00').
+    """
+    if valor is None or valor == "" or valor == "-":
+        return default
+    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+    try:
+        if isinstance(valor, str):
+            val_clean = valor.replace(",", ".").strip()
+            if not val_clean or val_clean == "-":
+                return default
+        else:
+            val_clean = str(valor)
+        if usar_red:
+            num = float(val_clean)
+            entero = math.floor(num + 0.5)
+            entero = max(1, min(10, entero))
+            return str(entero)
+        d = Decimal(val_clean).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return f"{d:.2f}".replace(".", ",")
+    except (ValueError, TypeError, InvalidOperation):
+        return str(valor)
+
+
+def obtener_corte_aprobacion(
+    desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT,
+    usar_redondeo: object = True,
+) -> float:
+    """
+    Retorna el punto de corte decimal de aprobación:
+    - Con redondeo: X + 0.50 (p. ej. 5 -> 5.50).
+    - Sin redondeo: X + 1.00 (p. ej. 5 -> 6.00).
+    """
+    umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
+    if normalizar_usar_redondeo(usar_redondeo, default=True):
+        return umbral + 0.50
+    return float(umbral + 1)
 
 
 def obtener_nota_minima_aprobacion(desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT) -> int:
@@ -316,23 +388,29 @@ def formatear_criterio_resumen(
     regimen: object = REGIMEN_TRIMESTRAL,
     desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: object = True,
+    usar_redondeo: object = True,
     incluir_regimen: bool = True,
     incluir_corte: bool = False,
+    incluir_redondeo: bool = True,
 ) -> str:
     """Construye el texto editorial unificado del criterio evaluativo vigente."""
     reg_lbl = obtener_nombre_regimen_visible(regimen)
     umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
     aprueba = umbral + 1
-    corte = umbral + 0.50
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
+    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+    corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
 
     partes: list[str] = []
     if incluir_regimen:
         partes.append(f"Régimen {reg_lbl}")
     escala = f"Desaprueba 1-{umbral} · Aprueba {aprueba}-10"
     if incluir_corte:
-        escala += f" (corte {corte:.2f})"
+        corte_str = f"{corte:.2f}" if usar_red else f"{corte:.2f}".replace(".", ",")
+        escala += f" (corte {corte_str})"
     partes.append(escala)
+    if incluir_redondeo:
+        partes.append("Redondeo estándar" if usar_red else "Sin redondeo (decimales)")
     partes.append("Recup: Activado" if usar_rec else "Sin recuperatorio")
     return " · ".join(partes)
 
@@ -415,11 +493,27 @@ def parsear_fecha_para_orden(fecha_str: str) -> tuple[int, int, int]:
     return (0, 0, 0)
 
 
-# --- Novedades de actualización (SPEC-036) ---
-VERSION_NOVEDADES_ACTUAL = "2.2.0"
+# --- Novedades de actualización (SPEC-036 / SPEC-037) ---
+VERSION_NOVEDADES_ACTUAL = "2.3.0"
 K_ULTIMA_VERSION_NOVEDADES = "ultima_version_novedades_vista"
 
 NOVEDADES_VERSION_ACTUAL = [
+    {
+        "icono": "percent",
+        "titulo": "Redondeo opcional por curso",
+        "descripcion": (
+            "Elige en cada curso si deseas redondeo estándar al entero o promedios exactos "
+            "con 2 decimales (ej. 6,67) y corte exacto sin redondeo."
+        ),
+    },
+    {
+        "icono": "backup",
+        "titulo": "Copias de seguridad más claras",
+        "descripcion": (
+            "Instrucciones simples y guiadas para guardar tu respaldo en el dispositivo, "
+            "compartirlo a Google Drive o WhatsApp y restaurarlo sin complicaciones."
+        ),
+    },
     {
         "icono": "calendar",
         "titulo": "Régimen Trimestral o Cuatrimestral",

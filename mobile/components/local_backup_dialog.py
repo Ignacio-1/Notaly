@@ -229,9 +229,42 @@ class LocalBackupDialog(NotalySheet):
 
         es_movil = gestor_planillas.es_plataforma_movil()
         aviso_resguardo = (
-            "Resguardo automático privado en la app. Podés guardarlo en Descargas o compartirlo en cualquier momento."
+            "Resguardo automático dentro de la app. Podés guardar una copia en tu teléfono o compartirla cuando quieras."
             if es_movil
-            else "Las copias se guardan automáticamente en Descargas sin intervención manual."
+            else "Las copias automáticas se guardan en Descargas sin intervención manual."
+        )
+
+        card_guia = ft.Container(
+            bgcolor=tok.accent_subtle,
+            border=ft.Border.all(1, tok.border_hairline),
+            border_radius=RADIUS_MD,
+            padding=SPACE_MD,
+            content=ft.Row(
+                spacing=SPACE_SM,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    ft.Icon(icon=ft.Icons.SHIELD_OUTLINED, color=tok.accent_primary, size=20),
+                    ft.Column(
+                        spacing=2,
+                        tight=True,
+                        expand=True,
+                        controls=[
+                            ft.Text(
+                                "¿Cómo cuidar tus datos?",
+                                size=13,
+                                weight=ft.FontWeight.BOLD,
+                                color=tok.text_primary,
+                            ),
+                            ft.Text(
+                                "La copia automática interna se pierde si desinstalás la app o cambiás de celular. "
+                                "Por eso conviene guardar un respaldo externo en tu teléfono, Google Drive o enviártelo por WhatsApp.",
+                                size=11,
+                                color=tok.text_secondary,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
         )
 
         estado_badge = ft.Container(
@@ -287,7 +320,7 @@ class LocalBackupDialog(NotalySheet):
                             ft.Row(
                                 controls=[
                                     sheet_action_button(
-                                        "Guardar copia (.json)",
+                                        "Guardar copia en este dispositivo",
                                         lambda e: self._run_async(guardar_copia_dispositivo, e),
                                         tokens=tok,
                                         primary=False,
@@ -296,10 +329,15 @@ class LocalBackupDialog(NotalySheet):
                                     ),
                                 ],
                             ),
+                            ft.Text(
+                                "Permite guardarla en carpetas de tu teléfono como Descargas o Documentos.",
+                                size=11,
+                                color=tok.text_secondary,
+                            ),
                             ft.Row(
                                 controls=[
                                     sheet_action_button(
-                                        "Compartir copia automática",
+                                        "Compartir copia de seguridad",
                                         compartir_copia,
                                         tokens=tok,
                                         primary=False,
@@ -307,6 +345,11 @@ class LocalBackupDialog(NotalySheet):
                                         expand=True,
                                     ),
                                 ],
+                            ),
+                            ft.Text(
+                                "Abre las aplicaciones de tu teléfono para subirla a Google Drive, enviártela por WhatsApp o por correo electrónico.",
+                                size=11,
+                                color=tok.text_secondary,
                             ),
                         ],
                     ),
@@ -416,9 +459,16 @@ class LocalBackupDialog(NotalySheet):
             restaurar_section = EmptyStateView(
                 icon=ft.Icons.INBOX_OUTLINED,
                 title="Sin copias locales detectadas",
-                description="Podes seleccionar un archivo .json manualmente con el botón inferior.",
+                description="Podés buscar una copia de seguridad guardada con el botón inferior.",
                 tokens=tok,
             )
+
+        guia_restaurar = ft.Text(
+            "¿Guardaste tu copia en Google Drive, WhatsApp o en otra carpeta? "
+            "Descárgala en tu teléfono y selecciónala aquí.",
+            size=11,
+            color=tok.text_secondary,
+        )
 
         async def abrir_selector_archivo(_e: Any) -> None:
             if self.file_picker:
@@ -435,14 +485,14 @@ class LocalBackupDialog(NotalySheet):
                         self._procesar_archivo_seleccionado(archivos[0])
                 except Exception as err:
                     logger.error("Error al abrir selector de archivos: %s", err)
-                    self._mostrar_snackbar(f"Error al abrir selector de archivos: {err}", error=True)
+                    self._mostrar_snackbar("No pudimos abrir el selector de archivos del dispositivo.", error=True)
             else:
                 self._mostrar_snackbar("Selector de archivos no disponible en esta sesión.", error=True)
 
         btn_manual = ft.Row(
             controls=[
                 sheet_action_button(
-                    "Seleccionar archivo .json",
+                    "Buscar copia de seguridad guardada",
                     lambda e: self._run_async(abrir_selector_archivo, e),
                     tokens=tok,
                     primary=False,
@@ -456,8 +506,10 @@ class LocalBackupDialog(NotalySheet):
             spacing=SPACE_MD,
             tight=True,
             controls=[
+                card_guia,
                 card_auto,
                 restaurar_section,
+                guia_restaurar,
                 btn_manual,
             ],
         )
@@ -476,7 +528,7 @@ class LocalBackupDialog(NotalySheet):
         if isinstance(nombre_sel, str) and "." in nombre_sel:
             if Path(nombre_sel).suffix.lower() not in (".json", ".bak"):
                 self._mostrar_snackbar(
-                    "Selecciona un archivo de copia de seguridad (.json) válido.",
+                    "El archivo elegido no parece una copia de seguridad de Notaly.",
                     error=True,
                 )
                 return

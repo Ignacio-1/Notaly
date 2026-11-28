@@ -187,7 +187,7 @@ def test_panel_copia_automatica_renderizado(populated_state, mock_page, monkeypa
     # Sin metadatos previos de hoy, el estado debe indicar 'Pendiente de creación'
     assert any("pendiente de creación" in t.lower() for t in textos)
     # Debe existir el aviso de que las copias son automáticas
-    assert any("se guardan automáticamente en descargas" in t.lower() for t in textos)
+    assert any("copias automáticas se guardan en descargas" in t.lower() for t in textos)
 
 
 def test_panel_copia_automatica_al_dia(populated_state, mock_page, tmp_path):

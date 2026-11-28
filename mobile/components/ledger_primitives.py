@@ -18,7 +18,7 @@ from typing import Any, Callable, Sequence
 
 import flet as ft
 
-from core.constants import DESAPRUEBA_HASTA_DEFAULT, normalizar_desaprueba_hasta
+from core.constants import DESAPRUEBA_HASTA_DEFAULT, normalizar_desaprueba_hasta, normalizar_usar_redondeo
 from mobile.components.notaly_sheet import sheet_action_button
 from mobile.theme import (
     FONT_MONO,
@@ -61,7 +61,7 @@ def _attendance_triad(code: str | None, tok: ThemeTokens) -> tuple[str, str, str
     return (tok.empty_bg, tok.empty_fg, tok.empty_border)
 
 
-def _format_grade_value(value: Any, dominant: bool) -> str:
+def _format_grade_value(value: Any, dominant: bool, usar_redondeo: bool = True) -> str:
     if value is None:
         return "--"
     raw = str(value).strip()
@@ -73,6 +73,8 @@ def _format_grade_value(value: Any, dominant: bool) -> str:
         num = float(value)
     except (ValueError, TypeError):
         return raw
+    if not normalizar_usar_redondeo(usar_redondeo, default=True):
+        return f"{num:.2f}".replace(".", ",")
     if dominant:
         return f"{num:.2f}"
     if num.is_integer():
@@ -520,6 +522,7 @@ class GradeCell(ft.Container):
         tooltip: str | None = None,
         data: Any = None,
         desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
+        usar_redondeo: bool = True,
     ) -> None:
         self.tokens = resolve_tokens(tokens=tokens, page=page, state=state)
         self._dominant = dominant
@@ -527,17 +530,24 @@ class GradeCell(ft.Container):
         self._disabled_state = disabled
         self._elevated_empty = elevated_empty
         self._desaprueba_hasta = normalizar_desaprueba_hasta(desaprueba_hasta)
+        self._usar_redondeo = normalizar_usar_redondeo(usar_redondeo, default=True)
 
+        font_sz = (15 if not self._usar_redondeo else 17) if dominant else (13 if not self._usar_redondeo else 14)
         self.text_control = tabular_text(
-            _format_grade_value(value, dominant),
-            size=17 if dominant else 14,
+            _format_grade_value(value, dominant, self._usar_redondeo),
+            size=font_sz,
             weight=ft.FontWeight.BOLD if not disabled else ft.FontWeight.NORMAL,
             color=self.tokens.empty_fg,
             text_align=ft.TextAlign.CENTER,
             max_lines=1,
         )
 
-        resolved_width = 48 if (dominant and width is None and not expand) else width
+        if width is not None or expand:
+            resolved_width = width
+        elif dominant:
+            resolved_width = 56 if not self._usar_redondeo else 48
+        else:
+            resolved_width = None
         resolved_height = (40 if dominant else 44) if height is None else height
 
         super().__init__(
@@ -559,6 +569,7 @@ class GradeCell(ft.Container):
             disabled=disabled,
             elevated_empty=elevated_empty,
             desaprueba_hasta=self._desaprueba_hasta,
+            usar_redondeo=self._usar_redondeo,
             update=False,
         )
 
@@ -570,6 +581,7 @@ class GradeCell(ft.Container):
         disabled: bool | None = None,
         elevated_empty: bool | None = None,
         desaprueba_hasta: int | None = None,
+        usar_redondeo: bool | None = None,
         tokens: ThemeTokens | None = None,
         on_click: Callable[[Any], Any] | None = ...,
         update: bool = False,
@@ -585,8 +597,15 @@ class GradeCell(ft.Container):
             self._elevated_empty = elevated_empty
         if desaprueba_hasta is not None:
             self._desaprueba_hasta = normalizar_desaprueba_hasta(desaprueba_hasta)
+        if usar_redondeo is not None:
+            self._usar_redondeo = normalizar_usar_redondeo(usar_redondeo, default=True)
+            self.text_control.size = (
+                (15 if not self._usar_redondeo else 17)
+                if self._dominant
+                else (13 if not self._usar_redondeo else 14)
+            )
         if value is not ...:
-            self.text_control.value = _format_grade_value(value, self._dominant)
+            self.text_control.value = _format_grade_value(value, self._dominant, self._usar_redondeo)
         if on_click is not ...:
             self.on_click = None if self._disabled_state else on_click
             self.ink = on_click is not None and not self._disabled_state
@@ -596,6 +615,7 @@ class GradeCell(ft.Container):
             raw_val,
             self.tokens,
             desaprueba_hasta=self._desaprueba_hasta,
+            usar_redondeo=self._usar_redondeo,
         )
 
         if self._disabled_state:

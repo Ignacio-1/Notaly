@@ -44,6 +44,7 @@ from .constants import (
     K_REGIMEN,
     K_DESAPRUEBA_HASTA,
     K_USAR_RECUPERATORIO,
+    K_USAR_REDONDEO,
     K_ULTIMA_VERSION_NOVEDADES,
 )
 
@@ -430,6 +431,8 @@ def fusionar_datos(datos_destino: dict, datos_origen: dict) -> dict:
                 colegios_destino[nombre_colegio][K_REGIMEN] = colegio_data[K_REGIMEN]
             if K_DESAPRUEBA_HASTA in colegio_data and K_DESAPRUEBA_HASTA not in colegios_destino[nombre_colegio]:
                 colegios_destino[nombre_colegio][K_DESAPRUEBA_HASTA] = colegio_data[K_DESAPRUEBA_HASTA]
+            if K_USAR_REDONDEO in colegio_data and K_USAR_REDONDEO not in colegios_destino[nombre_colegio]:
+                colegios_destino[nombre_colegio][K_USAR_REDONDEO] = colegio_data[K_USAR_REDONDEO]
 
             # Colegio ya existe: fusionar cursos
             cursos_destino = colegios_destino[nombre_colegio].setdefault(K_CURSOS, {})
@@ -452,6 +455,8 @@ def fusionar_datos(datos_destino: dict, datos_origen: dict) -> dict:
                         cursos_destino[nombre_curso][K_DESAPRUEBA_HASTA] = curso_data[K_DESAPRUEBA_HASTA]
                     if K_USAR_RECUPERATORIO in curso_data and K_USAR_RECUPERATORIO not in cursos_destino[nombre_curso]:
                         cursos_destino[nombre_curso][K_USAR_RECUPERATORIO] = curso_data[K_USAR_RECUPERATORIO]
+                    if K_USAR_REDONDEO in curso_data and K_USAR_REDONDEO not in cursos_destino[nombre_curso]:
+                        cursos_destino[nombre_curso][K_USAR_REDONDEO] = curso_data[K_USAR_REDONDEO]
 
                     # Fusionar clases planificadas de forma no destructiva
                     clases_destino = cursos_destino[nombre_curso].setdefault(K_CLASES, {})

@@ -569,7 +569,7 @@ def test_local_backup_dialog_mobile_pick_files_usa_any_y_filtra_extension(popula
 
     dlg = LocalBackupDialog(populated_state, mock_page, file_picker=fp)
     textos = _extraer_textos_recursivo(dlg.tabs_content_container.content)
-    assert any("privado en la app" in t.lower() for t in textos)
+    assert any("resguardo automático dentro de la app" in t.lower() for t in textos)
 
     def _buscar_btns(ctrl):
         res = []
@@ -583,7 +583,7 @@ def test_local_backup_dialog_mobile_pick_files_usa_any_y_filtra_extension(popula
         return res
 
     btn_select = next(
-        (b for b in _buscar_btns(dlg.tabs_content_container.content) if "seleccionar archivo" in _obtener_texto_boton(b).lower()),
+        (b for b in _buscar_btns(dlg.tabs_content_container.content) if "buscar copia de seguridad" in _obtener_texto_boton(b).lower()),
         None,
     )
     assert btn_select is not None
@@ -595,7 +595,7 @@ def test_local_backup_dialog_mobile_pick_files_usa_any_y_filtra_extension(popula
     assert pick_kw["allowed_extensions"] is None
     assert pick_kw["with_data"] is True
     assert len(mock_page.dialog_stack) == 0
-    assert any(".json" in sb.content.value.lower() for sb in mock_page.overlay)
+    assert any("copia de seguridad" in sb.content.value.lower() for sb in mock_page.overlay)
 
     # Ahora con JSON válido en bytes (content URI Android)
     good_file = MagicMock()

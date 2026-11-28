@@ -35,8 +35,10 @@ from core.constants import (
     formatear_criterio_resumen,
     formatear_fecha,
     formatear_nombre_completo,
+    formatear_nota,
     normalizar_desaprueba_hasta,
     normalizar_regimen,
+    normalizar_usar_redondeo,
     obtener_corte_aprobacion,
     obtener_etiqueta_periodo_por_indice,
     obtener_nombre_regimen_visible,
@@ -945,12 +947,16 @@ class EstadisticasView(ft.Container):
             if "promedio_curso" in stats
             else stats.get("promedio_colegio")
         )
-        prom_str = f"{prom:.2f}" if prom is not None else "--"
-
         crit = stats.get("criterio") or {}
         reg = normalizar_regimen(crit.get("regimen", self._get_regimen_actual()))
         umbral = normalizar_desaprueba_hasta(crit.get("desaprueba_hasta"))
         usar_rec = bool(crit.get("usar_recuperatorio", True))
+        usar_red = normalizar_usar_redondeo(crit.get("usar_redondeo"), default=True)
+        prom_str = (
+            (f"{prom:.2f}" if usar_red else f"{prom:.2f}".replace(".", ","))
+            if prom is not None
+            else "--"
+        )
 
         if stats.get("criterios_heterogeneos"):
             reg_lbl = obtener_nombre_regimen_visible(reg)
@@ -963,6 +969,7 @@ class EstadisticasView(ft.Container):
                 regimen=reg,
                 desaprueba_hasta=umbral,
                 usar_recuperatorio=usar_rec,
+                usar_redondeo=usar_red,
                 incluir_corte=True,
             )
             banner = self._build_criterio_banner(
@@ -974,6 +981,7 @@ class EstadisticasView(ft.Container):
                 regimen=reg,
                 desaprueba_hasta=umbral,
                 usar_recuperatorio=usar_rec,
+                usar_redondeo=usar_red,
                 incluir_corte=True,
             )
             banner = self._build_criterio_banner(
@@ -1452,8 +1460,10 @@ class EstadisticasView(ft.Container):
             c_crit = criterios_por_curso.get(nombre_curso) or c_stats.get("criterio") or {}
             u_c = normalizar_desaprueba_hasta(c_crit.get("desaprueba_hasta"))
             rec_c = bool(c_crit.get("usar_recuperatorio", True))
+            red_c = normalizar_usar_redondeo(c_crit.get("usar_redondeo"), default=True)
             criterio_curso_txt = (
                 f"Desaprueba 1-{u_c} · Aprueba {u_c + 1}-10 · "
+                f"{'Redondeo estándar' if red_c else 'Sin redondeo'} · "
                 f"{'Con recuperatorio' if rec_c else 'Sin recuperatorio'}"
             )
 
@@ -1549,7 +1559,8 @@ class EstadisticasView(ft.Container):
         pendientes = [a for a in alumnos if a["condicion"] == "pendiente"]
         alumnos_curso = self._obtener_alumnos_curso_actual()
         umbral_c = normalizar_desaprueba_hasta((stats.get("criterio") or {}).get("desaprueba_hasta"))
-        corte_c = obtener_corte_aprobacion(umbral_c)
+        usar_red_c = normalizar_usar_redondeo((stats.get("criterio") or {}).get("usar_redondeo"), default=True)
+        corte_c = obtener_corte_aprobacion(umbral_c, usar_redondeo=usar_red_c)
 
         def _build_section(
             titulo_grupo: str,
@@ -1560,7 +1571,7 @@ class EstadisticasView(ft.Container):
             rows: list[ft.Control] = []
             for idx, al in enumerate(lista_grupo):
                 nota = al.get("nota_final")
-                nota_str = str(nota) if nota is not None else "--"
+                nota_str = formatear_nota(nota, usar_redondeo=usar_red_c, default="--")
                 rows.append(
                     NotalyListRow(
                         title=self._resolver_nombre_visible_alumno(al, alumnos_curso),
@@ -1573,9 +1584,10 @@ class EstadisticasView(ft.Container):
                             value=nota_str,
                             tokens=tok,
                             dominant=False,
-                            width=44,
+                            width=56 if not usar_red_c else 44,
                             height=36,
                             desaprueba_hasta=umbral_c,
+                            usar_redondeo=usar_red_c,
                         ),
                         tokens=tok,
                     )

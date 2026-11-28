@@ -24,6 +24,7 @@ from core.constants import (
     crear_nombres_columnas_default,
     normalizar_desaprueba_hasta,
     normalizar_regimen,
+    normalizar_usar_redondeo,
     obtener_nombre_regimen_visible,
 )
 from mobile.components.ledger_primitives import NotalyListRow
@@ -574,6 +575,7 @@ class ColegioFormDialog(ft.AlertDialog):
         *,
         regimen_actual: str = REGIMEN_TRIMESTRAL,
         desaprueba_hasta_actual: int = DESAPRUEBA_HASTA_DEFAULT,
+        usar_redondeo_actual: bool = True,
     ) -> None:
         self.on_confirm = on_confirm
         self.modo_edicion = modo_edicion
@@ -583,6 +585,7 @@ class ColegioFormDialog(ft.AlertDialog):
 
         self.regimen_inicial = normalizar_regimen(regimen_actual)
         self.desaprueba_hasta_val = normalizar_desaprueba_hasta(desaprueba_hasta_actual)
+        self.usar_redondeo_inicial = normalizar_usar_redondeo(usar_redondeo_actual, default=True)
 
         self.txt_nombre = _editorial_textfield(
             label="Nombre de la Institución *",
@@ -653,6 +656,37 @@ class ColegioFormDialog(ft.AlertDialog):
             size=11,
             color=tok.text_secondary,
         )
+
+        self.sw_redondeo = ft.Switch(
+            value=self.usar_redondeo_inicial,
+            active_color=tok.accent_primary,
+            on_change=lambda _e: self._refrescar_umbral_ui(update=True),
+        )
+        fila_redondeo = ft.Container(
+            bgcolor=tok.bg_canvas,
+            border=ft.Border.all(1, tok.border_hairline),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.symmetric(horizontal=SPACE_SM, vertical=SPACE_XS),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(
+                        "Redondeo automático de promedios",
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=tok.text_primary,
+                        expand=True,
+                    ),
+                    self.sw_redondeo,
+                ],
+            ),
+        )
+        banner_redondeo = _editorial_info_banner(
+            "Valor sugerido al crear nuevos cursos en este colegio. "
+            "Activado redondea promedios al entero; desactivado usa 2 decimales exactos.",
+            tok,
+        )
         self._refrescar_umbral_ui(update=False)
 
         banner_umbral = _editorial_info_banner(
@@ -699,6 +733,8 @@ class ColegioFormDialog(ft.AlertDialog):
                     self.lbl_umbral_preview,
                     self.lbl_umbral_ayuda,
                     banner_umbral,
+                    fila_redondeo,
+                    banner_redondeo,
                     self.lbl_error,
                 ],
             ),
@@ -736,11 +772,17 @@ class ColegioFormDialog(ft.AlertDialog):
 
     def _refrescar_umbral_ui(self, *, update: bool = False) -> None:
         u = self.desaprueba_hasta_val
+        usar_red = bool(self.sw_redondeo.value)
         self.lbl_umbral_num.value = str(u)
         self.lbl_umbral_preview.value = f"Desaprueba: 1-{u} · Aprueba: {u + 1}-10"
-        self.lbl_umbral_ayuda.value = (
-            f"Promedios menores a {u}.50 desaprueban; desde {u}.50 aprueban (redondeo estándar)."
-        )
+        if usar_red:
+            self.lbl_umbral_ayuda.value = (
+                f"Promedios menores a {u}.50 desaprueban; desde {u}.50 aprueban (redondeo estándar)."
+            )
+        else:
+            self.lbl_umbral_ayuda.value = (
+                f"Promedios menores a {u + 1},00 desaprueban; desde {u + 1},00 aprueban (sin redondeo)."
+            )
         self.btn_umbral_dec.disabled = u <= DESAPRUEBA_HASTA_MIN
         self.btn_umbral_inc.disabled = u >= DESAPRUEBA_HASTA_MAX
         if update:
@@ -769,11 +811,15 @@ class ColegioFormDialog(ft.AlertDialog):
         hor_val = (self.txt_horarios.value or "").strip()
         reg_val = normalizar_regimen(self.regimen_selector.value)
         umbral_val = self.desaprueba_hasta_val
+        usar_red_val = bool(self.sw_redondeo.value)
 
         try:
-            res = self.on_confirm(nom, dir_val, hor_val, reg_val, umbral_val)
+            res = self.on_confirm(nom, dir_val, hor_val, reg_val, umbral_val, usar_red_val)
         except TypeError:
-            res = self.on_confirm(nom, dir_val, hor_val)
+            try:
+                res = self.on_confirm(nom, dir_val, hor_val, reg_val, umbral_val)
+            except TypeError:
+                res = self.on_confirm(nom, dir_val, hor_val)
 
         if res is False:
             self.lbl_error.value = "Ya existe una institución registrada con ese nombre."
@@ -812,6 +858,7 @@ class CreateCursoDialog(ft.AlertDialog):
         desaprueba_hasta_default: int = DESAPRUEBA_HASTA_DEFAULT,
         cantidad_notas_default: int = DEFAULT_NOTAS_PERIODO,
         usar_recuperatorio_default: bool = True,
+        usar_redondeo_default: bool = True,
     ) -> None:
         self.on_confirm = on_confirm
         self.app_page = page
@@ -932,6 +979,34 @@ class CreateCursoDialog(ft.AlertDialog):
             tok,
         )
 
+        # Redondeo automático opcional
+        self.sw_redondeo = ft.Switch(
+            value=normalizar_usar_redondeo(usar_redondeo_default, default=True),
+            active_color=tok.accent_primary,
+            on_change=lambda _e: self._refrescar_steppers(update=True),
+        )
+        fila_redondeo = ft.Container(
+            bgcolor=tok.bg_canvas,
+            border=ft.Border.all(1, tok.border_hairline),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.symmetric(horizontal=SPACE_SM, vertical=SPACE_XS),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(
+                        "Redondeo automático de promedios",
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=tok.text_primary,
+                        expand=True,
+                    ),
+                    self.sw_redondeo,
+                ],
+            ),
+        )
+        self.banner_redondeo = _editorial_info_banner("", tok)
+
         self._refrescar_steppers(update=False)
         self.lbl_error = ft.Text("", color=tok.fail_fg, size=12, visible=False)
 
@@ -956,6 +1031,9 @@ class CreateCursoDialog(ft.AlertDialog):
                     ft.Divider(height=1, thickness=1, color=tok.border_hairline),
                     fila_recup,
                     banner_recup,
+                    ft.Divider(height=1, thickness=1, color=tok.border_hairline),
+                    fila_redondeo,
+                    self.banner_redondeo,
                     self.lbl_error,
                 ],
             ),
@@ -979,6 +1057,13 @@ class CreateCursoDialog(ft.AlertDialog):
             modal=True,
         )
 
+    @staticmethod
+    def _set_banner_text(banner: ft.Container, text: str) -> None:
+        row = getattr(banner, "content", None)
+        controls = getattr(row, "controls", None)
+        if isinstance(controls, list) and len(controls) >= 2 and isinstance(controls[1], ft.Text):
+            controls[1].value = text
+
     def _ajustar_notas(self, delta: int) -> None:
         nuevo = max(MIN_NOTAS_PERIODO, min(MAX_NOTAS_PERIODO, self.cantidad_notas_val + delta))
         if nuevo == self.cantidad_notas_val:
@@ -996,15 +1081,29 @@ class CreateCursoDialog(ft.AlertDialog):
     def _refrescar_steppers(self, *, update: bool = False) -> None:
         n = self.cantidad_notas_val
         u = self.desaprueba_hasta_val
+        usar_red = bool(self.sw_redondeo.value)
         self.lbl_notas_num.value = str(n)
         self.btn_notas_dec.disabled = n <= MIN_NOTAS_PERIODO
         self.btn_notas_inc.disabled = n >= MAX_NOTAS_PERIODO
 
         self.lbl_umbral_num.value = str(u)
         self.lbl_umbral_preview.value = f"Desaprueba: 1-{u} · Aprueba: {u + 1}-10"
-        self.lbl_umbral_ayuda.value = (
-            f"Con este umbral, promedios menores a {u}.50 desaprueban y desde {u}.50 aprueban."
-        )
+        if usar_red:
+            self.lbl_umbral_ayuda.value = (
+                f"Con este umbral, promedios menores a {u}.50 desaprueban y desde {u}.50 aprueban."
+            )
+            self._set_banner_text(
+                self.banner_redondeo,
+                "Redondeo estándar activado: los promedios se redondean al entero (ej. 5,50 -> 6).",
+            )
+        else:
+            self.lbl_umbral_ayuda.value = (
+                f"Sin redondeo, promedios menores a {u + 1},00 desaprueban y desde {u + 1},00 aprueban."
+            )
+            self._set_banner_text(
+                self.banner_redondeo,
+                "Sin redondeo: los promedios se muestran con 2 decimales exactos (ej. 6,67) y corte exacto.",
+            )
         self.btn_umbral_dec.disabled = u <= DESAPRUEBA_HASTA_MIN
         self.btn_umbral_inc.disabled = u >= DESAPRUEBA_HASTA_MAX
 
@@ -1055,6 +1154,7 @@ class CreateCursoDialog(ft.AlertDialog):
             "cantidad_notas": self.cantidad_notas_val,
             "desaprueba_hasta": self.desaprueba_hasta_val,
             "usar_recuperatorio": bool(self.sw_recuperatorio.value),
+            "usar_redondeo": bool(self.sw_redondeo.value),
         }
         try:
             self.on_confirm(nom, cant, hor, config)
@@ -1084,9 +1184,10 @@ class CursoConfigDialog(ft.AlertDialog):
         regimen: str,
         desaprueba_hasta_actual: int,
         usar_recuperatorio_actual: bool,
+        usar_redondeo_actual: bool = True,
         notas_por_periodo: dict[str, int] | None = None,
         cant_notas_recup_cargadas: int = 0,
-        on_confirm: Callable[[int, bool], Any],
+        on_confirm: Callable[..., Any],
         page: ft.Page | None = None,
         tokens: ThemeTokens | None = None,
     ) -> None:
@@ -1097,6 +1198,7 @@ class CursoConfigDialog(ft.AlertDialog):
 
         self.desaprueba_hasta_val = normalizar_desaprueba_hasta(desaprueba_hasta_actual)
         self.recup_inicial = bool(usar_recuperatorio_actual)
+        self.redondeo_inicial = normalizar_usar_redondeo(usar_redondeo_actual, default=True)
         self.cant_notas_recup_cargadas = max(0, int(cant_notas_recup_cargadas or 0))
 
         reg_vis = obtener_nombre_regimen_visible(regimen)
@@ -1193,6 +1295,33 @@ class CursoConfigDialog(ft.AlertDialog):
         )
         self.aviso_recup_oculto.visible = False
 
+        self.sw_redondeo = ft.Switch(
+            value=self.redondeo_inicial,
+            active_color=tok.accent_primary,
+            on_change=lambda _e: self._al_cambiar_redondeo(),
+        )
+        fila_redondeo = ft.Container(
+            bgcolor=tok.bg_canvas,
+            border=ft.Border.all(1, tok.border_hairline),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.symmetric(horizontal=SPACE_SM, vertical=SPACE_XS),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(
+                        "Redondeo automático de promedios",
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=tok.text_primary,
+                        expand=True,
+                    ),
+                    self.sw_redondeo,
+                ],
+            ),
+        )
+        self.banner_redondeo = _editorial_info_banner("", tok)
+
         self._refrescar_umbral_ui(update=False)
 
         content = ft.Container(
@@ -1205,7 +1334,7 @@ class CursoConfigDialog(ft.AlertDialog):
                     resumen_card,
                     _editorial_info_banner(
                         "El régimen (Trimestral o Cuatrimestral) se configura a nivel de institución. "
-                        "Aquí puedes personalizar la escala de aprobación y el recuperatorio de este curso.",
+                        "Aquí puedes personalizar la escala de aprobación, el redondeo y el recuperatorio de este curso.",
                         tok,
                     ),
                     stepper_umbral,
@@ -1214,6 +1343,9 @@ class CursoConfigDialog(ft.AlertDialog):
                     ft.Divider(height=1, thickness=1, color=tok.border_hairline),
                     fila_recup,
                     self.aviso_recup_oculto,
+                    ft.Divider(height=1, thickness=1, color=tok.border_hairline),
+                    fila_redondeo,
+                    self.banner_redondeo,
                 ],
             ),
         )
@@ -1236,6 +1368,13 @@ class CursoConfigDialog(ft.AlertDialog):
             modal=True,
         )
 
+    @staticmethod
+    def _set_banner_text(banner: ft.Container, text: str) -> None:
+        row = getattr(banner, "content", None)
+        controls = getattr(row, "controls", None)
+        if isinstance(controls, list) and len(controls) >= 2 and isinstance(controls[1], ft.Text):
+            controls[1].value = text
+
     def _ajustar_umbral(self, delta: int) -> None:
         nuevo = max(DESAPRUEBA_HASTA_MIN, min(DESAPRUEBA_HASTA_MAX, self.desaprueba_hasta_val + delta))
         if nuevo == self.desaprueba_hasta_val:
@@ -1245,11 +1384,25 @@ class CursoConfigDialog(ft.AlertDialog):
 
     def _refrescar_umbral_ui(self, *, update: bool = False) -> None:
         u = self.desaprueba_hasta_val
+        usar_red = bool(self.sw_redondeo.value)
         self.lbl_umbral_num.value = str(u)
         self.lbl_umbral_preview.value = f"Desaprueba: 1-{u} · Aprueba: {u + 1}-10"
-        self.lbl_umbral_ayuda.value = (
-            f"Promedios menores a {u}.50 desaprueban; desde {u}.50 aprueban (redondeo estándar)."
-        )
+        if usar_red:
+            self.lbl_umbral_ayuda.value = (
+                f"Promedios menores a {u}.50 desaprueban; desde {u}.50 aprueban (redondeo estándar)."
+            )
+            self._set_banner_text(
+                self.banner_redondeo,
+                "Redondeo estándar activado: los promedios se redondean al entero (ej. 5,50 -> 6).",
+            )
+        else:
+            self.lbl_umbral_ayuda.value = (
+                f"Promedios menores a {u + 1},00 desaprueban; desde {u + 1},00 aprueban (sin redondeo)."
+            )
+            self._set_banner_text(
+                self.banner_redondeo,
+                "Sin redondeo: promedios con 2 decimales fijos (ej. 6,67). El corte pasa a ser exacto.",
+            )
         self.btn_umbral_dec.disabled = u <= DESAPRUEBA_HASTA_MIN
         self.btn_umbral_inc.disabled = u >= DESAPRUEBA_HASTA_MAX
         if update:
@@ -1260,6 +1413,9 @@ class CursoConfigDialog(ft.AlertDialog):
                     self.app_page.update()
             except Exception:
                 pass
+
+    def _al_cambiar_redondeo(self) -> None:
+        self._refrescar_umbral_ui(update=True)
 
     def _al_cambiar_recup(self) -> None:
         desactivando = self.recup_inicial and not bool(self.sw_recuperatorio.value)
@@ -1272,33 +1428,69 @@ class CursoConfigDialog(ft.AlertDialog):
         except Exception:
             pass
 
+    def _invocar_on_confirm(self, umbral: int, recup: bool, redondeo: bool) -> None:
+        try:
+            self.on_confirm(umbral, recup, redondeo)
+        except TypeError:
+            self.on_confirm(umbral, recup)
+
     def _aplicar_cambios(self) -> None:
         self._cerrar()
-        self.on_confirm(self.desaprueba_hasta_val, bool(self.sw_recuperatorio.value))
+        self._invocar_on_confirm(
+            self.desaprueba_hasta_val,
+            bool(self.sw_recuperatorio.value),
+            bool(self.sw_redondeo.value),
+        )
 
     def _confirmar(self) -> None:
-        desactivando = self.recup_inicial and not bool(self.sw_recuperatorio.value)
-        if desactivando and self.cant_notas_recup_cargadas > 0 and self.app_page is not None:
+        nuevo_recup = bool(self.sw_recuperatorio.value)
+        nuevo_redondeo = bool(self.sw_redondeo.value)
+        desactivando_recup = (
+            self.recup_inicial and not nuevo_recup and self.cant_notas_recup_cargadas > 0
+        )
+        cambio_redondeo = nuevo_redondeo != self.redondeo_inicial
+
+        if (desactivando_recup or cambio_redondeo) and self.app_page is not None:
             tok = self.tokens
             self._cerrar()
 
-            def _confirmar_ocultar(_e=None) -> None:
+            partes_msg: list[str] = []
+            if cambio_redondeo:
+                modo_txt = "Redondeo estándar (enteros)" if nuevo_redondeo else "Sin redondeo (2 decimales)"
+                partes_msg.append(
+                    f"Vas a cambiar el cálculo del curso a {modo_txt}.\n\n"
+                    "• Ninguna calificación cargada se borrará.\n"
+                    "• Los promedios, estados de aprobación y recuperatorios se recalcularán de inmediato.\n"
+                    "• Este cambio es 100% reversible en cualquier momento."
+                )
+            if desactivando_recup:
+                partes_msg.append(
+                    f"Este curso tiene {pluralizar(self.cant_notas_recup_cargadas, 'calificación de recuperatorio cargada', 'calificaciones de recuperatorio cargadas')}. "
+                    "Al desactivar el recuperatorio, esas notas NO se borrarán: quedarán resguardadas ocultas "
+                    "y los promedios se recalcularán únicamente con las notas regulares."
+                )
+
+            titulo_conf = (
+                "Confirmar cambio de criterio"
+                if cambio_redondeo
+                else "Desactivar Recuperatorio"
+            )
+
+            def _confirmar_todo(_e=None) -> None:
                 close_dialog_safe(self.app_page, dlg_conf)
-                self.on_confirm(self.desaprueba_hasta_val, False)
+                self._invocar_on_confirm(self.desaprueba_hasta_val, nuevo_recup, nuevo_redondeo)
 
             dlg_conf = NotalyCompactDialog(
                 page=self.app_page,
-                title="Desactivar Recuperatorio",
+                title=titulo_conf,
                 body=ft.Text(
-                    f"Este curso tiene {pluralizar(self.cant_notas_recup_cargadas, 'calificación de recuperatorio cargada', 'calificaciones de recuperatorio cargadas')}.\n\n"
-                    "Al desactivar el recuperatorio, esas notas NO se borrarán: quedarán resguardadas ocultas "
-                    "y los promedios se recalcularán únicamente con las notas regulares. Si vuelves a activarlo más adelante, reaparecerán intactas.",
+                    "\n\n".join(partes_msg),
                     size=13,
                     color=tok.text_secondary,
                 ),
                 actions=[
                     sheet_action_button("Cancelar", lambda _e: close_dialog_safe(self.app_page, dlg_conf), tokens=tok, primary=False),
-                    sheet_action_button("Confirmar", _confirmar_ocultar, tokens=tok, primary=True),
+                    sheet_action_button("Confirmar", _confirmar_todo, tokens=tok, primary=True),
                 ],
                 tokens=tok,
                 modal=True,

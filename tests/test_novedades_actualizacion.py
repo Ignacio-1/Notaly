@@ -132,7 +132,10 @@ def test_novedades_dialog_render_light_dark_y_acknowledge_una_vez(
         tokens=tok,
         state=st,
     )
-    assert len(NOVEDADES_VERSION_ACTUAL) == 5
+    assert VERSION_NOVEDADES_ACTUAL == "2.3.0"
+    assert len(NOVEDADES_VERSION_ACTUAL) == 7
+    assert "Redondeo" in NOVEDADES_VERSION_ACTUAL[0]["titulo"]
+    assert "Copias de seguridad" in NOVEDADES_VERSION_ACTUAL[1]["titulo"]
     assert f"Novedades en Notaly {VERSION_NOVEDADES_ACTUAL}" in _walk_texts(dlg)
 
     # Confirmar lectura con botón Entendido -> marca versión y no vuelve a salir
@@ -176,6 +179,19 @@ def test_novedades_dialog_boton_x_close_marca_vista(tmp_path: Path, monkeypatch)
     )
     dlg.close()
     assert st.debe_mostrar_novedades() is False
+
+
+def test_reaparicion_unica_al_actualizar_desde_220_a_230(tmp_path: Path, monkeypatch):
+    prefs = tmp_path / "preferencias.json"
+    prefs.write_text(json.dumps({K_ULTIMA_VERSION_NOVEDADES: "2.2.0"}), encoding="utf-8")
+    monkeypatch.setattr(gestor_datos, "PREFERENCIAS_FILE", prefs)
+
+    st = AppState(data_path=str(tmp_path / "upgrade230.json"))
+    st.add_colegio("Colegio Existente")
+    assert st.debe_mostrar_novedades() is True
+    assert st.marcar_novedades_vistas() is True
+    assert st.debe_mostrar_novedades() is False
+    assert gestor_datos.leer_ultima_version_novedades() == "2.3.0"
 
 
 def test_main_muestra_novedades_solo_primera_vez_tras_actualizacion(tmp_path: Path, monkeypatch):

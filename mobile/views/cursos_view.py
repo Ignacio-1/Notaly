@@ -276,7 +276,17 @@ class CursosView(ft.Container):
                 if hasattr(self.state, "get_usar_recuperatorio_curso")
                 else True
             )
-            badge_txt = f"Apr. {umbral_c + 1}-10" if usar_rec_c else f"Apr. {umbral_c + 1}-10 · S/Rec"
+            usar_red_c = (
+                self.state.get_usar_redondeo_curso(colegio, nombre)
+                if hasattr(self.state, "get_usar_redondeo_curso")
+                else True
+            )
+            partes_badge = [f"Apr. {umbral_c + 1}-10"]
+            if not usar_red_c:
+                partes_badge.append("Dec.")
+            if not usar_rec_c:
+                partes_badge.append("S/Rec")
+            badge_txt = " · ".join(partes_badge)
             criterio_badge = ft.Container(
                 bgcolor=tok.surface_subtle,
                 border=ft.Border.all(1, tok.border_hairline),
@@ -345,10 +355,16 @@ class CursosView(ft.Container):
             if hasattr(self.state, "get_usar_recuperatorio_curso")
             else True
         )
+        usar_red_c = (
+            self.state.get_usar_redondeo_curso(colegio, cur)
+            if hasattr(self.state, "get_usar_redondeo_curso")
+            else True
+        )
         sub_criterio = formatear_criterio_resumen(
             regimen=reg_c,
             desaprueba_hasta=umbral_c,
             usar_recuperatorio=usar_rec_c,
+            usar_redondeo=usar_red_c,
         )
 
         def _exec(fn: Callable[[], Any]) -> None:
@@ -450,6 +466,11 @@ class CursosView(ft.Container):
             if hasattr(self.state, "get_desaprueba_hasta_colegio")
             else DESAPRUEBA_HASTA_DEFAULT
         )
+        redondeo_col = (
+            self.state.get_usar_redondeo_colegio(colegio)
+            if hasattr(self.state, "get_usar_redondeo_colegio")
+            else True
+        )
 
         def confirmar_creacion(
             nuevo_nombre: str,
@@ -466,6 +487,7 @@ class CursosView(ft.Container):
                 cantidad_notas=cfg.get("cantidad_notas", 4),
                 desaprueba_hasta=cfg.get("desaprueba_hasta", umbral_col),
                 usar_recuperatorio=cfg.get("usar_recuperatorio", True),
+                usar_redondeo=cfg.get("usar_redondeo", redondeo_col),
             )
             if exito:
                 self._build_ui()
@@ -478,6 +500,7 @@ class CursosView(ft.Container):
             on_confirm=confirmar_creacion,
             regimen_colegio=reg_col,
             desaprueba_hasta_default=umbral_col,
+            usar_redondeo_default=redondeo_col,
             page=self.app_page,
             tokens=self.state.tokens,
         )
@@ -488,12 +511,17 @@ class CursosView(ft.Container):
         cfg = self.state.get_config_evaluativa_curso(colegio, nombre_curso)
         cant_recup = self.state.contar_notas_recuperatorio_curso(colegio, nombre_curso)
 
-        def confirmar_config(nuevo_umbral: int, nuevo_recup: bool) -> None:
+        def confirmar_config(
+            nuevo_umbral: int,
+            nuevo_recup: bool,
+            nuevo_redondeo: bool | None = None,
+        ) -> None:
             exito, msg = self.state.update_curso_config(
                 colegio=colegio,
                 curso=nombre_curso,
                 desaprueba_hasta=nuevo_umbral,
                 usar_recuperatorio=nuevo_recup,
+                usar_redondeo=nuevo_redondeo,
             )
             if exito:
                 self._build_ui()
@@ -508,6 +536,7 @@ class CursosView(ft.Container):
             regimen=cfg["regimen"],
             desaprueba_hasta_actual=cfg["desaprueba_hasta"],
             usar_recuperatorio_actual=cfg["usar_recuperatorio"],
+            usar_redondeo_actual=cfg.get("usar_redondeo", True),
             notas_por_periodo=cfg["notas_por_periodo"],
             cant_notas_recup_cargadas=cant_recup,
             on_confirm=confirmar_config,

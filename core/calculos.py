@@ -6,6 +6,7 @@ con recuperatorio, y el promedio general del alumno.
 """
 
 import math
+from decimal import Decimal
 
 from .constants import (
     NOMBRES_TRIMESTRES,
@@ -27,6 +28,7 @@ from .constants import (
     K_REGIMEN,
     K_DESAPRUEBA_HASTA,
     K_USAR_RECUPERATORIO,
+    K_USAR_REDONDEO,
     REGIMEN_TRIMESTRAL,
     DESAPRUEBA_HASTA_DEFAULT,
     COMPORTAMIENTO_POSITIVO,
@@ -43,9 +45,11 @@ from .constants import (
     normalizar_regimen,
     normalizar_desaprueba_hasta,
     normalizar_usar_recuperatorio,
+    normalizar_usar_redondeo,
     obtener_claves_periodos,
     obtener_corte_aprobacion,
     obtener_nota_minima_aprobacion,
+    redondear_2_decimales,
 )
 
 
@@ -77,16 +81,17 @@ def calcular_nota_final_trimestre(
     *,
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: bool = True,
+    usar_redondeo: bool = True,
 ) -> float | int | None:
     """
-    Calcula la nota FINAL de un período según el umbral configurable (default X=5 -> corte 5.50)
-    y la bandera de recuperatorio opcional (default True):
-    - Si promedio crudo >= (X + 0.50) -> Aprobado: Nota final = promedio redondeado (recuperatorio bloqueado/ignorado).
-    - Si promedio crudo < (X + 0.50) y recuperatorio está desactivado o vacío -> Desaprobado: Nota final = promedio redondeado.
-    - Si promedio crudo < (X + 0.50) y recuperatorio habilitado y cargado (1 a 10) -> Nota final = nota de recuperación.
-    - Si no hay notas cargadas y recuperatorio está habilitado y cargado -> devuelve la nota de recuperación.
+    Calcula la nota FINAL de un período según el umbral configurable (default X=5),
+    la bandera de redondeo (`usar_redondeo`, default True) y la de recuperatorio (default True):
+    - Con `usar_redondeo=True`: corte X + 0.50; nota final redondeada al entero `floor(n + 0.5)`.
+    - Con `usar_redondeo=False`: corte X + 1.00; nota final sin redondeo al entero, a 2 decimales (ROUND_HALF_UP).
+    - Si desaprueba y recuperatorio está habilitado y cargado (1..10) -> Nota final = nota de recuperación.
     """
-    corte = obtener_corte_aprobacion(desaprueba_hasta)
+    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+    corte = obtener_corte_aprobacion(desaprueba_hasta, usar_redondeo=usar_red)
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
     promedio_crudo = calcular_promedio_crudo_trimestre(t_data)
     nota_recuperatorio = t_data.get(K_RECUPERATORIO) if isinstance(t_data, dict) else None
@@ -99,18 +104,23 @@ def calcular_nota_final_trimestre(
 
     if promedio_crudo is None:
         if recup_valido:
-            return int(round(nota_recuperatorio))
+            rec_int = int(round(nota_recuperatorio))
+            return rec_int if usar_red else float(rec_int)
         return None
 
-    # Regla de corte configurable: < (X + 0.50) desaprueba; >= (X + 0.50) aprueba
+    # Con usar_redondeo=False, comparamos con 2 decimales redondeados half-up o crudo
+    # (ambos coinciden para corte entero X+1.00: p.ej. 5.999... < 6.00, pero OJO:
+    # si promedio_crudo = 5.996 -> redondear_2_decimales = 6.00; pero con notas enteras
+    # nunca existe suma/n en (5.995, 6.0) porque el máximo denominador es 8: 47/8=5.875).
     if promedio_crudo >= corte:
-        return redondeo_especial(promedio_crudo)
+        return redondeo_especial(promedio_crudo) if usar_red else redondear_2_decimales(promedio_crudo)
 
     # Promedio < corte (desaprobado)
     if recup_valido:
-        return int(round(nota_recuperatorio))
+        rec_int = int(round(nota_recuperatorio))
+        return rec_int if usar_red else float(rec_int)
 
-    return redondeo_especial(promedio_crudo)
+    return redondeo_especial(promedio_crudo) if usar_red else redondear_2_decimales(promedio_crudo)
 
 
 def procesar_calificaciones_alumno(
@@ -119,11 +129,12 @@ def procesar_calificaciones_alumno(
     regimen: str = REGIMEN_TRIMESTRAL,
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: bool = True,
+    usar_redondeo: bool = True,
 ) -> dict:
     """
     Procesa todas las calificaciones activas de un alumno según el régimen evaluativo
-    ('trimestral': 3 períodos; 'cuatrimestral': 2 períodos), umbral de desaprobación
-    y recuperatorio opcional.
+    ('trimestral': 3 períodos; 'cuatrimestral': 2 períodos), umbral de desaprobación,
+    recuperatorio opcional y redondeo opcional (`usar_redondeo`).
 
     En régimen cuatrimestral las notas guardadas en 'Tercer trimestre' no se borran ni
     se computan en el promedio anual.
@@ -131,6 +142,7 @@ def procesar_calificaciones_alumno(
     claves_periodos = obtener_claves_periodos(regimen)
     umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
+    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
 
     resultados_finales_trimestrales = []
     resultados_crudos_trimestrales = []
@@ -143,23 +155,37 @@ def procesar_calificaciones_alumno(
             datos_periodo,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
         promedio_crudo = calcular_promedio_crudo_trimestre(datos_periodo)
         resultados_finales_trimestrales.append(promedio_final)
         resultados_crudos_trimestrales.append(promedio_crudo)
 
     promedios_validos_finales = [p for p in resultados_finales_trimestrales if p is not None]
-    promedio_final_total = (
-        sum(promedios_validos_finales) / len(promedios_validos_finales)
-        if promedios_validos_finales
-        else None
-    )
+    if usar_red:
+        promedio_final_total = (
+            sum(promedios_validos_finales) / len(promedios_validos_finales)
+            if promedios_validos_finales
+            else None
+        )
+        return {
+            "promedios_crudos_sin_redondear": resultados_crudos_trimestrales,
+            "promedios_crudos_redondeados": [redondeo_especial(p) for p in resultados_crudos_trimestrales],
+            "notas_finales_redondeadas": [redondeo_especial(p) for p in resultados_finales_trimestrales],
+            "nota_final_total_redondeada": redondeo_especial(promedio_final_total),
+        }
+
+    if promedios_validos_finales:
+        suma_dec = sum(Decimal(str(p)) for p in promedios_validos_finales)
+        nota_total_dec = redondear_2_decimales(suma_dec / Decimal(len(promedios_validos_finales)))
+    else:
+        nota_total_dec = None
 
     return {
         "promedios_crudos_sin_redondear": resultados_crudos_trimestrales,
-        "promedios_crudos_redondeados": [redondeo_especial(p) for p in resultados_crudos_trimestrales],
-        "notas_finales_redondeadas": [redondeo_especial(p) for p in resultados_finales_trimestrales],
-        "nota_final_total_redondeada": redondeo_especial(promedio_final_total),
+        "promedios_crudos_redondeados": [redondear_2_decimales(p) for p in resultados_crudos_trimestrales],
+        "notas_finales_redondeadas": [redondear_2_decimales(p) for p in resultados_finales_trimestrales],
+        "nota_final_total_redondeada": nota_total_dec,
     }
 
 
@@ -386,7 +412,7 @@ def calcular_distribucion_notas(
         if not isinstance(nota, (int, float)) or isinstance(nota, bool):
             continue
 
-        nota_int = int(round(nota))
+        nota_int = math.floor(float(nota) + 1e-9)
         if 1 <= nota_int <= 10:
             por_nota[nota_int] += 1
             if condicion == "aprobado" or (condicion != "desaprobado" and nota_int > umbral):
@@ -429,11 +455,12 @@ def obtener_estadisticas_curso(
     regimen: str | None = None,
     desaprueba_hasta: int | None = None,
     usar_recuperatorio: bool | None = None,
+    usar_redondeo: bool | None = None,
 ) -> dict:
     """
     Calcula las estadísticas de rendimiento académico para un curso en un período dado,
-    respetando el régimen (trimestral/cuatrimestral), el umbral configurable `desaprueba_hasta`
-    y la opción `usar_recuperatorio`.
+    respetando el régimen (trimestral/cuatrimestral), el umbral configurable `desaprueba_hasta`,
+    la opción `usar_recuperatorio` y el redondeo opcional `usar_redondeo`.
     """
     if not isinstance(curso_data, dict):
         curso_data = {}
@@ -446,14 +473,20 @@ def obtener_estadisticas_curso(
         usar_recuperatorio if usar_recuperatorio is not None else curso_data.get(K_USAR_RECUPERATORIO, True),
         default=True,
     )
+    usar_red = normalizar_usar_redondeo(
+        usar_redondeo if usar_redondeo is not None else curso_data.get(K_USAR_REDONDEO, True),
+        default=True,
+    )
     nota_min_aprob = obtener_nota_minima_aprobacion(umbral)
+    corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
     claves_periodos = obtener_claves_periodos(reg)
     criterio = {
         "regimen": reg,
         "desaprueba_hasta": umbral,
         "aprueba_desde": nota_min_aprob,
-        "corte": obtener_corte_aprobacion(umbral),
+        "corte": corte,
         "usar_recuperatorio": usar_rec,
+        "usar_redondeo": usar_red,
     }
 
     periodo_idx = max(0, min(int(periodo_idx), 3))
@@ -502,6 +535,7 @@ def obtener_estadisticas_curso(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
+            usar_redondeo=usar_red,
         )
 
         if not es_anual:
@@ -539,12 +573,12 @@ def obtener_estadisticas_curso(
         if not tiene_notas or nota_final is None:
             condicion = "pendiente"
             nota_final_detalle = None
-        elif nota_final >= nota_min_aprob:
+        elif nota_final >= corte:
             condicion = "aprobado"
-            nota_final_detalle = int(nota_final)
+            nota_final_detalle = int(nota_final) if usar_red else float(nota_final)
         else:
             condicion = "desaprobado"
-            nota_final_detalle = int(nota_final)
+            nota_final_detalle = int(nota_final) if usar_red else float(nota_final)
 
         alumnos_detalle.append({
             "id": str(id_al),
@@ -567,11 +601,15 @@ def obtener_estadisticas_curso(
         for a in alumnos_detalle
         if a["condicion"] in ("aprobado", "desaprobado") and a["nota_final"] is not None
     ]
-    promedio_curso = (
-        round(sum(notas_calificados) / len(notas_calificados), 2)
-        if notas_calificados
-        else None
-    )
+    if notas_calificados:
+        if usar_red:
+            promedio_curso = round(sum(notas_calificados) / len(notas_calificados), 2)
+        else:
+            promedio_curso = redondear_2_decimales(
+                sum(Decimal(str(n)) for n in notas_calificados) / Decimal(len(notas_calificados))
+            )
+    else:
+        promedio_curso = None
 
     return {
         "total_alumnos": total_alumnos,
@@ -601,11 +639,16 @@ def obtener_estadisticas_colegio(colegio_data: dict, periodo_idx: int = 0) -> di
     umbral_col = normalizar_desaprueba_hasta(
         colegio_data.get(K_DESAPRUEBA_HASTA, DESAPRUEBA_HASTA_DEFAULT)
     )
+    usar_red_col = normalizar_usar_redondeo(
+        colegio_data.get(K_USAR_REDONDEO, True),
+        default=True,
+    )
     criterio_col = {
         "regimen": regimen_col,
         "desaprueba_hasta": umbral_col,
         "aprueba_desde": obtener_nota_minima_aprobacion(umbral_col),
-        "corte": obtener_corte_aprobacion(umbral_col),
+        "corte": obtener_corte_aprobacion(umbral_col, usar_redondeo=usar_red_col),
+        "usar_redondeo": usar_red_col,
     }
 
     periodo_idx = max(0, min(int(periodo_idx), 3))
@@ -649,12 +692,17 @@ def obtener_estadisticas_colegio(colegio_data: dict, periodo_idx: int = 0) -> di
             cur_data.get(K_USAR_RECUPERATORIO, True) if isinstance(cur_data, dict) else True,
             default=True,
         )
+        cur_redondeo = normalizar_usar_redondeo(
+            cur_data.get(K_USAR_REDONDEO, True) if isinstance(cur_data, dict) else True,
+            default=True,
+        )
         stats_curso = obtener_estadisticas_curso(
             cur_data,
             periodo_idx,
             regimen=regimen_col,
             desaprueba_hasta=cur_umbral,
             usar_recuperatorio=cur_recup,
+            usar_redondeo=cur_redondeo,
         )
         por_curso[nombre_curso] = stats_curso
         criterios_por_curso[nombre_curso] = stats_curso["criterio"]
@@ -682,7 +730,13 @@ def obtener_estadisticas_colegio(colegio_data: dict, periodo_idx: int = 0) -> di
     umbrales_distintos = sorted({c["desaprueba_hasta"] for c in criterios_por_curso.values()})
     umbrales_heterogeneos = len(umbrales_distintos) > 1
     criterios_heterogeneos = (
-        len({(c["desaprueba_hasta"], c["usar_recuperatorio"]) for c in criterios_por_curso.values()}) > 1
+        len(
+            {
+                (c["desaprueba_hasta"], c["usar_recuperatorio"], c["usar_redondeo"])
+                for c in criterios_por_curso.values()
+            }
+        )
+        > 1
     )
     umbral_histograma = umbrales_distintos[0] if len(umbrales_distintos) == 1 else umbral_col
 
@@ -694,6 +748,7 @@ def obtener_estadisticas_colegio(colegio_data: dict, periodo_idx: int = 0) -> di
             "aprueba_desde": crit_unif["aprueba_desde"],
             "corte": crit_unif["corte"],
             "usar_recuperatorio": crit_unif["usar_recuperatorio"],
+            "usar_redondeo": crit_unif["usar_redondeo"],
         }
 
     return {
