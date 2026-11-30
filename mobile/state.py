@@ -6,6 +6,7 @@ Centraliza la lógica de persistencia, navegación y manipulación de datos.
 import os
 import json
 import math
+import random
 import re
 import copy
 import shutil
@@ -56,6 +57,10 @@ from core.constants import (
     DEFAULT_NOTAS_PERIODO,
     TRIM_3,
     VERSION_NOVEDADES_ACTUAL,
+    CALIFICACION_MIN_APERTURAS,
+    CALIFICACION_MIN_DIAS_USO,
+    CALIFICACION_COOLDOWN_DIAS,
+    CALIFICACION_PROBABILIDAD,
     crear_nombres_columnas_default,
     crear_trimestre_vacio,
     crear_trimestres_vacios,
@@ -3248,6 +3253,82 @@ class AppState:
     def marcar_novedades_vistas(self) -> bool:
         """Marca como vistas las novedades de VERSION_NOVEDADES_ACTUAL."""
         return gestor_datos.guardar_ultima_version_novedades(VERSION_NOVEDADES_ACTUAL)
+
+    # =========================================================================
+    # --- Aviso de calificación en Google Play ---
+    # =========================================================================
+
+    def evaluar_aviso_calificacion(
+        self,
+        *,
+        hoy: date | None = None,
+        rng_val: float | None = None,
+    ) -> bool:
+        """
+        Registra una apertura de la app y determina si corresponde mostrar el
+        cartel aleatorio para calificar Notaly en Google Play.
+        Solo deja de mostrarse definitivamente cuando el usuario califica.
+        """
+        estado = gestor_datos.leer_estado_calificacion_app()
+        if estado.get("calificado"):
+            return False
+
+        fecha_hoy = hoy or date.today()
+        hoy_str = fecha_hoy.isoformat()
+
+        aperturas = int(estado.get("aperturas", 0)) + 1
+        primera_str = estado.get("primera_fecha") or hoy_str
+        ultimo_aviso_str = estado.get("ultimo_aviso_fecha")
+
+        nuevo_estado = {
+            "calificado": False,
+            "aperturas": aperturas,
+            "primera_fecha": primera_str,
+            "ultimo_aviso_fecha": ultimo_aviso_str,
+        }
+        gestor_datos.guardar_estado_calificacion_app(nuevo_estado)
+
+        if aperturas < CALIFICACION_MIN_APERTURAS:
+            return False
+
+        try:
+            primera_fecha = date.fromisoformat(primera_str)
+        except (TypeError, ValueError):
+            primera_fecha = fecha_hoy
+        if (fecha_hoy - primera_fecha).days < CALIFICACION_MIN_DIAS_USO:
+            return False
+
+        if ultimo_aviso_str:
+            try:
+                ultimo_aviso = date.fromisoformat(ultimo_aviso_str)
+                if (fecha_hoy - ultimo_aviso).days < CALIFICACION_COOLDOWN_DIAS:
+                    return False
+            except (TypeError, ValueError):
+                pass
+
+        valor_azar = rng_val if rng_val is not None else random.random()
+        return valor_azar < CALIFICACION_PROBABILIDAD
+
+    def marcar_calificacion_completada(self, *, hoy: date | None = None) -> bool:
+        """Marca definitivamente que el usuario fue a calificar la app."""
+        estado = gestor_datos.leer_estado_calificacion_app()
+        fecha_hoy = (hoy or date.today()).isoformat()
+        estado["calificado"] = True
+        if not estado.get("primera_fecha"):
+            estado["primera_fecha"] = fecha_hoy
+        estado["ultimo_aviso_fecha"] = fecha_hoy
+        return gestor_datos.guardar_estado_calificacion_app(estado)
+
+    def marcar_calificacion_pospuesta(self, *, hoy: date | None = None) -> bool:
+        """Registra que el usuario pospuso el aviso para aplicar el cooldown."""
+        estado = gestor_datos.leer_estado_calificacion_app()
+        if estado.get("calificado"):
+            return True
+        fecha_hoy = (hoy or date.today()).isoformat()
+        if not estado.get("primera_fecha"):
+            estado["primera_fecha"] = fecha_hoy
+        estado["ultimo_aviso_fecha"] = fecha_hoy
+        return gestor_datos.guardar_estado_calificacion_app(estado)
 
 
 

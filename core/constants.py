@@ -555,3 +555,11 @@ NOVEDADES_VERSION_ACTUAL = [
         ),
     },
 ]
+
+# --- Aviso de calificación en Google Play ---
+K_CALIFICACION_APP = "calificacion_app"
+PLAY_STORE_URL_NOTALY = "https://play.google.com/store/apps/details?id=com.notaly.app"
+CALIFICACION_MIN_APERTURAS = 5
+CALIFICACION_MIN_DIAS_USO = 3
+CALIFICACION_COOLDOWN_DIAS = 14
+CALIFICACION_PROBABILIDAD = 0.35

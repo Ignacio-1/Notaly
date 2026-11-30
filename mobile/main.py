@@ -19,6 +19,7 @@ from pathlib import Path
 
 import flet as ft
 
+from mobile.components.calificar_dialog import CalificarAppDialog
 from mobile.components.footer import AppFooter
 from mobile.components.global_search import GlobalSearchOverlay
 from mobile.components.local_backup_dialog import LocalBackupDialog
@@ -419,7 +420,7 @@ def main(page: ft.Page):
                         color=t.text_primary,
                     ),
                     ft.Text(
-                        "Versión 2.3.0 (Multiplataforma)",
+                        "Versión 2.3.1 (Multiplataforma)",
                         size=13,
                         color=t.text_secondary,
                     ),
@@ -638,8 +639,24 @@ def main(page: ft.Page):
                     state=state,
                 )
                 open_dialog_safe(page, dlg_novedades)
+                return
+
+            if (
+                (not os.getenv("PYTEST_CURRENT_TEST") or os.getenv("NOTALY_FORZAR_CALIFICACION_TEST"))
+                and hasattr(state, "evaluar_aviso_calificacion")
+                and state.evaluar_aviso_calificacion()
+            ):
+                t = resolve_tokens(page=page, state=state)
+                dlg_calificar = CalificarAppDialog(
+                    page=page,
+                    on_rate=state.marcar_calificacion_completada,
+                    on_later=state.marcar_calificacion_pospuesta,
+                    tokens=t,
+                    state=state,
+                )
+                open_dialog_safe(page, dlg_calificar)
         except Exception as err:
-            logger.warning("Error al verificar copias o novedades en primer inicio: %s", err)
+            logger.warning("Error al verificar copias, novedades o calificación en primer inicio: %s", err)
 
     _verificar_primer_inicio()
 

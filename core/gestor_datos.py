@@ -46,6 +46,7 @@ from .constants import (
     K_USAR_RECUPERATORIO,
     K_USAR_REDONDEO,
     K_ULTIMA_VERSION_NOVEDADES,
+    K_CALIFICACION_APP,
 )
 
 logger = logging.getLogger(__name__)
@@ -975,4 +976,72 @@ def guardar_ultima_version_novedades(version: str) -> bool:
         return True
     except Exception as e:
         logger.error("Error al guardar versión de novedades vistas: %s", e)
+        return False
+
+
+def leer_estado_calificacion_app() -> dict:
+    """
+    Lee de PREFERENCIAS_FILE el estado persistente del aviso de calificación en Play Store.
+    Retorna un diccionario normalizado si no existe o está incompleto.
+    """
+    default: dict = {
+        "calificado": False,
+        "aperturas": 0,
+        "primera_fecha": None,
+        "ultimo_aviso_fecha": None,
+    }
+    if not PREFERENCIAS_FILE.exists():
+        return default
+    try:
+        with open(PREFERENCIAS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            raw = data.get(K_CALIFICACION_APP)
+            if isinstance(raw, dict):
+                aperturas = raw.get("aperturas", 0)
+                try:
+                    aperturas_int = max(0, int(aperturas))
+                except (TypeError, ValueError):
+                    aperturas_int = 0
+                primera_fecha = raw.get("primera_fecha")
+                ultimo_aviso = raw.get("ultimo_aviso_fecha")
+                return {
+                    "calificado": bool(raw.get("calificado", False)),
+                    "aperturas": aperturas_int,
+                    "primera_fecha": primera_fecha if isinstance(primera_fecha, str) and primera_fecha.strip() else None,
+                    "ultimo_aviso_fecha": ultimo_aviso if isinstance(ultimo_aviso, str) and ultimo_aviso.strip() else None,
+                }
+    except Exception as e:
+        logger.warning("Error al leer estado de calificación de la app: %s", e)
+    return default
+
+
+def guardar_estado_calificacion_app(estado: dict) -> bool:
+    """
+    Persiste de forma atómica el estado del aviso de calificación en PREFERENCIAS_FILE,
+    preservando 'tema', 'auto_backup', novedades y demás preferencias del usuario.
+    """
+    if not isinstance(estado, dict):
+        return False
+    try:
+        data: dict = {}
+        if PREFERENCIAS_FILE.exists():
+            try:
+                with open(PREFERENCIAS_FILE, "r", encoding="utf-8") as f:
+                    contenido_actual = json.load(f)
+                if isinstance(contenido_actual, dict):
+                    data = contenido_actual
+            except Exception:
+                data = {}
+        data[K_CALIFICACION_APP] = {
+            "calificado": bool(estado.get("calificado", False)),
+            "aperturas": max(0, int(estado.get("aperturas", 0))),
+            "primera_fecha": estado.get("primera_fecha"),
+            "ultimo_aviso_fecha": estado.get("ultimo_aviso_fecha"),
+        }
+        contenido = json.dumps(data, indent=2, ensure_ascii=False)
+        _escribir_archivo_seguro(PREFERENCIAS_FILE, contenido)
+        return True
+    except Exception as e:
+        logger.error("Error al guardar estado de calificación de la app: %s", e)
         return False
