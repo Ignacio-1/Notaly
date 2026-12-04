@@ -1486,7 +1486,7 @@ def test_cursos_view_cabecera_dos_niveles_y_boton_planificaciones(isolated_app_s
     assert btn_planif.height == 48
     assert btn_intensif.height == 48
     assert btn_planif.content.value == "Planificaciones"
-    assert btn_intensif.content.value == "Intensificación"
+    assert btn_intensif.content.value == "Intensificación (0)"
 
     view._abrir_planificaciones_institucion()
     assert isinstance(mock_page_mobile.active_dialog, PlanificacionesInstitucionDialog)

@@ -199,8 +199,15 @@ class CursosView(ft.Container):
                 icon=ft.Icons.EVENT_NOTE,
                 expand=True,
             )
+            total_intensif = 0
+            if hasattr(self.state, "get_resumen_intensificacion_curso"):
+                for cur_nom in cursos:
+                    n_per, _n_reg = self.state.get_resumen_intensificacion_curso(
+                        self.state.selected_colegio, cur_nom
+                    )
+                    total_intensif += int(n_per or 0)
             self.btn_intensificacion = sheet_action_button(
-                "Intensificación",
+                f"Intensificación ({total_intensif})",
                 lambda _e: self._abrir_selector_intensificacion(),
                 tokens=tok,
                 primary=False,
