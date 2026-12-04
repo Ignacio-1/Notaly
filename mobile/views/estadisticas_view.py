@@ -958,6 +958,8 @@ class EstadisticasView(ft.Container):
             else "--"
         )
 
+        modo_per = crit.get("modo_redondeo_periodo")
+        modo_anu = crit.get("modo_redondeo_anual")
         if stats.get("criterios_heterogeneos"):
             reg_lbl = obtener_nombre_regimen_visible(reg)
             banner = self._build_criterio_banner(
@@ -970,6 +972,8 @@ class EstadisticasView(ft.Container):
                 desaprueba_hasta=umbral,
                 usar_recuperatorio=usar_rec,
                 usar_redondeo=usar_red,
+                modo_redondeo_periodo=modo_per,
+                modo_redondeo_anual=modo_anu,
                 incluir_corte=True,
             )
             banner = self._build_criterio_banner(
@@ -982,6 +986,8 @@ class EstadisticasView(ft.Container):
                 desaprueba_hasta=umbral,
                 usar_recuperatorio=usar_rec,
                 usar_redondeo=usar_red,
+                modo_redondeo_periodo=modo_per,
+                modo_redondeo_anual=modo_anu,
                 incluir_corte=True,
             )
             banner = self._build_criterio_banner(

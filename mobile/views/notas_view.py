@@ -571,11 +571,14 @@ class NotasView(ft.Container):
             ),
         )
 
+        modo_per_bar, modo_anu_bar = self._get_modos_redondeo_curso()
         criterio_resumen = formatear_criterio_resumen(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
-            usar_redondeo=self._get_usar_redondeo_curso(),
+            usar_redondeo=modo_per_bar == "entero",
+            modo_redondeo_periodo=modo_per_bar,
+            modo_redondeo_anual=modo_anu_bar,
         )
         self.criterio_bar_text = ft.Text(
             f"Criterio: {criterio_resumen}",
@@ -1020,12 +1023,14 @@ class NotasView(ft.Container):
                 al_data = alumnos.get(sid, {})
                 trimestres_al = al_data.get("trimestres", {})
                 trim_data = trimestres_al.get(nombre_trim, {})
+                modo_per_sw, modo_anu_sw = self._get_modos_redondeo_curso()
                 calcs_al = procesar_calificaciones_alumno(
                     trimestres_al,
                     regimen=reg,
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
-                    usar_redondeo=usar_red,
+                    modo_redondeo_periodo=modo_per_sw,
+                    modo_redondeo_anual=modo_anu_sw,
                 )
                 proms_sin = calcs_al["promedios_crudos_sin_redondear"]
                 prom_crudo_sin = proms_sin[trim_idx] if trim_idx < len(proms_sin) else None

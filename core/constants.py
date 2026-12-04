@@ -503,19 +503,21 @@ def formatear_criterio_resumen(
         escala += f" (corte {corte_str})"
     partes.append(escala)
     if incluir_redondeo:
-        if modo_redondeo_periodo is None and modo_redondeo_anual is None:
-            partes.append("Redondeo estándar" if usar_red else "Sin redondeo (decimales)")
+        if modo_per == modo_anu:
+            if modo_per == REDONDEO_ENTERO:
+                partes.append("Redondeo estándar")
+            elif modo_per == REDONDEO_EXACTO:
+                partes.append("Sin redondeo (decimales)")
+            else:
+                partes.append("Redondeo: .33/.66")
         else:
             etiquetas = {
                 REDONDEO_ENTERO: "Entero",
                 REDONDEO_EXACTO: "Exacto",
                 REDONDEO_TERCIOS: ".33/.66",
             }
-            if modo_per == modo_anu:
-                partes.append(f"Redondeo: {etiquetas[modo_per]}")
-            else:
-                pref = "Cuat." if normalizar_regimen(regimen) == REGIMEN_CUATRIMESTRAL else "Trim."
-                partes.append(f"Redondeo: {pref} {etiquetas[modo_per]} · Anual {etiquetas[modo_anu]}")
+            pref = "Cuat." if normalizar_regimen(regimen) == REGIMEN_CUATRIMESTRAL else "Trim."
+            partes.append(f"Redondeo: {pref} {etiquetas[modo_per]} · Anual {etiquetas[modo_anu]}")
     partes.append("Recup: Activado" if usar_rec else "Sin recuperatorio")
     return " · ".join(partes)
 

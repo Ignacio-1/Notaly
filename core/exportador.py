@@ -26,6 +26,9 @@ from .constants import (
     K_TRIMESTRES,
     K_USAR_RECUPERATORIO,
     K_USAR_REDONDEO,
+    K_MODO_REDONDEO_PERIODO,
+    K_MODO_REDONDEO_ANUAL,
+    REDONDEO_ENTERO,
     NOMBRES_TRIMESTRES,
     NOMBRES_COLUMNAS_DEFAULT,
     REGIMEN_CUATRIMESTRAL,
@@ -35,6 +38,7 @@ from .constants import (
     formatear_fecha,
     formatear_nota,
     normalizar_desaprueba_hasta,
+    normalizar_modo_redondeo,
     normalizar_regimen,
     normalizar_usar_recuperatorio,
     normalizar_usar_redondeo,
@@ -83,19 +87,26 @@ def _resolver_criterio_curso(curso_data: dict | None, regimen: str | None = None
         default=DESAPRUEBA_HASTA_DEFAULT,
     )
     usar_rec = normalizar_usar_recuperatorio(data.get(K_USAR_RECUPERATORIO), default=True)
-    usar_red = normalizar_usar_redondeo(data.get(K_USAR_REDONDEO), default=True)
+    usar_red_raw = data.get(K_USAR_REDONDEO, True)
+    modo_per = normalizar_modo_redondeo(data.get(K_MODO_REDONDEO_PERIODO), usar_redondeo=usar_red_raw)
+    modo_anu = normalizar_modo_redondeo(data.get(K_MODO_REDONDEO_ANUAL), default=modo_per)
+    usar_red = modo_per == REDONDEO_ENTERO
     return {
         "regimen": reg,
         "desaprueba_hasta": umbral,
         "nota_minima_aprobacion": obtener_nota_minima_aprobacion(umbral),
-        "corte": obtener_corte_aprobacion(umbral, usar_redondeo=usar_red),
+        "corte": obtener_corte_aprobacion(umbral, modo_redondeo=modo_per),
         "usar_recuperatorio": usar_rec,
         "usar_redondeo": usar_red,
+        "modo_redondeo_periodo": modo_per,
+        "modo_redondeo_anual": modo_anu,
         "resumen": formatear_criterio_resumen(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
             usar_redondeo=usar_red,
+            modo_redondeo_periodo=modo_per,
+            modo_redondeo_anual=modo_anu,
         ),
     }
 
