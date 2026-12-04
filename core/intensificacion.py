@@ -34,12 +34,15 @@ from .constants import (
     K_TRIMESTRES,
     K_USAR_RECUPERATORIO,
     K_USAR_REDONDEO,
+    K_MODO_REDONDEO_PERIODO,
+    K_MODO_REDONDEO_ANUAL,
     NOTA_MAXIMA,
     NOTA_MINIMA_APROBACION,
     REGIMEN_TRIMESTRAL,
     formatear_fecha,
     formatear_nombre_completo,
     normalizar_desaprueba_hasta,
+    normalizar_modo_redondeo,
     normalizar_regimen,
     normalizar_usar_recuperatorio,
     normalizar_usar_redondeo,
@@ -208,6 +211,8 @@ def obtener_alumnos_desaprobados_anual(
         usar_redondeo if usar_redondeo is not None else curso_data.get(K_USAR_REDONDEO, True),
         default=True,
     )
+    modo_per = normalizar_modo_redondeo(curso_data.get(K_MODO_REDONDEO_PERIODO), usar_redondeo=usar_red)
+    modo_anu = normalizar_modo_redondeo(curso_data.get(K_MODO_REDONDEO_ANUAL), default=modo_per)
     corte_anual = obtener_nota_minima_aprobacion(umbral)
 
     for al_id, al_data in alumnos.items():
@@ -222,6 +227,8 @@ def obtener_alumnos_desaprobados_anual(
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
             usar_redondeo=usar_red,
+            modo_redondeo_periodo=modo_per,
+            modo_redondeo_anual=modo_anu,
         )
         nota_anual = calcs.get("nota_final_total_redondeada")
         if nota_anual is not None and nota_anual < corte_anual:
