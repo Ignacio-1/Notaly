@@ -367,11 +367,23 @@ class CursosView(ft.Container):
             if hasattr(self.state, "get_usar_redondeo_curso")
             else True
         )
+        modo_per_c = (
+            self.state.get_modo_redondeo_periodo_curso(colegio, cur)
+            if hasattr(self.state, "get_modo_redondeo_periodo_curso")
+            else None
+        )
+        modo_anu_c = (
+            self.state.get_modo_redondeo_anual_curso(colegio, cur)
+            if hasattr(self.state, "get_modo_redondeo_anual_curso")
+            else None
+        )
         sub_criterio = formatear_criterio_resumen(
             regimen=reg_c,
             desaprueba_hasta=umbral_c,
             usar_recuperatorio=usar_rec_c,
             usar_redondeo=usar_red_c,
+            modo_redondeo_periodo=modo_per_c,
+            modo_redondeo_anual=modo_anu_c,
         )
 
         def _exec(fn: Callable[[], Any]) -> None:
