@@ -29,6 +29,11 @@ from .constants import (
     K_DESAPRUEBA_HASTA,
     K_USAR_RECUPERATORIO,
     K_USAR_REDONDEO,
+    K_MODO_REDONDEO_PERIODO,
+    K_MODO_REDONDEO_ANUAL,
+    REDONDEO_ENTERO,
+    REDONDEO_EXACTO,
+    REDONDEO_TERCIOS,
     REGIMEN_TRIMESTRAL,
     DESAPRUEBA_HASTA_DEFAULT,
     COMPORTAMIENTO_POSITIVO,
@@ -46,10 +51,13 @@ from .constants import (
     normalizar_desaprueba_hasta,
     normalizar_usar_recuperatorio,
     normalizar_usar_redondeo,
+    normalizar_modo_redondeo,
     obtener_claves_periodos,
     obtener_corte_aprobacion,
     obtener_nota_minima_aprobacion,
     redondear_2_decimales,
+    redondear_tercios,
+    aplicar_redondeo,
 )
 
 
@@ -82,16 +90,20 @@ def calcular_nota_final_trimestre(
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: bool = True,
     usar_redondeo: bool = True,
+    modo_redondeo: str | None = None,
 ) -> float | int | None:
     """
     Calcula la nota FINAL de un período según el umbral configurable (default X=5),
-    la bandera de redondeo (`usar_redondeo`, default True) y la de recuperatorio (default True):
-    - Con `usar_redondeo=True`: corte X + 0.50; nota final redondeada al entero `floor(n + 0.5)`.
-    - Con `usar_redondeo=False`: corte X + 1.00; nota final sin redondeo al entero, a 2 decimales (ROUND_HALF_UP).
+    el modo de redondeo (`modo_redondeo`: 'entero' | 'exacto' | 'tercios', o `usar_redondeo` legacy)
+    y la bandera de recuperatorio (default True):
+    - 'entero' (usar_redondeo=True): corte X + 0.50; nota final redondeada al entero `floor(n + 0.5)`.
+    - 'exacto' (usar_redondeo=False): corte X + 1.00; nota final a 2 decimales (ROUND_HALF_UP).
+    - 'tercios': corte X + 1.00; nota final redondeada a .00, .33 o .66.
     - Si desaprueba y recuperatorio está habilitado y cargado (1..10) -> Nota final = nota de recuperación.
     """
-    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
-    corte = obtener_corte_aprobacion(desaprueba_hasta, usar_redondeo=usar_red)
+    modo = normalizar_modo_redondeo(modo_redondeo, usar_redondeo=usar_redondeo)
+    es_entero = modo == REDONDEO_ENTERO
+    corte = obtener_corte_aprobacion(desaprueba_hasta, modo_redondeo=modo)
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
     promedio_crudo = calcular_promedio_crudo_trimestre(t_data)
     nota_recuperatorio = t_data.get(K_RECUPERATORIO) if isinstance(t_data, dict) else None
@@ -105,22 +117,18 @@ def calcular_nota_final_trimestre(
     if promedio_crudo is None:
         if recup_valido:
             rec_int = int(round(nota_recuperatorio))
-            return rec_int if usar_red else float(rec_int)
+            return rec_int if es_entero else float(rec_int)
         return None
 
-    # Con usar_redondeo=False, comparamos con 2 decimales redondeados half-up o crudo
-    # (ambos coinciden para corte entero X+1.00: p.ej. 5.999... < 6.00, pero OJO:
-    # si promedio_crudo = 5.996 -> redondear_2_decimales = 6.00; pero con notas enteras
-    # nunca existe suma/n en (5.995, 6.0) porque el máximo denominador es 8: 47/8=5.875).
     if promedio_crudo >= corte:
-        return redondeo_especial(promedio_crudo) if usar_red else redondear_2_decimales(promedio_crudo)
+        return aplicar_redondeo(promedio_crudo, modo)
 
     # Promedio < corte (desaprobado)
     if recup_valido:
         rec_int = int(round(nota_recuperatorio))
-        return rec_int if usar_red else float(rec_int)
+        return rec_int if es_entero else float(rec_int)
 
-    return redondeo_especial(promedio_crudo) if usar_red else redondear_2_decimales(promedio_crudo)
+    return aplicar_redondeo(promedio_crudo, modo)
 
 
 def procesar_calificaciones_alumno(
@@ -130,11 +138,13 @@ def procesar_calificaciones_alumno(
     desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: bool = True,
     usar_redondeo: bool = True,
+    modo_redondeo_periodo: str | None = None,
+    modo_redondeo_anual: str | None = None,
 ) -> dict:
     """
     Procesa todas las calificaciones activas de un alumno según el régimen evaluativo
     ('trimestral': 3 períodos; 'cuatrimestral': 2 períodos), umbral de desaprobación,
-    recuperatorio opcional y redondeo opcional (`usar_redondeo`).
+    recuperatorio opcional y modos de redondeo independientes para períodos y anual.
 
     En régimen cuatrimestral las notas guardadas en 'Tercer trimestre' no se borran ni
     se computan en el promedio anual.
@@ -142,7 +152,8 @@ def procesar_calificaciones_alumno(
     claves_periodos = obtener_claves_periodos(regimen)
     umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
-    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+    modo_per = normalizar_modo_redondeo(modo_redondeo_periodo, usar_redondeo=usar_redondeo)
+    modo_anu = normalizar_modo_redondeo(modo_redondeo_anual, default=modo_per)
 
     resultados_finales_trimestrales = []
     resultados_crudos_trimestrales = []
@@ -155,37 +166,25 @@ def procesar_calificaciones_alumno(
             datos_periodo,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
-            usar_redondeo=usar_red,
+            modo_redondeo=modo_per,
         )
         promedio_crudo = calcular_promedio_crudo_trimestre(datos_periodo)
         resultados_finales_trimestrales.append(promedio_final)
         resultados_crudos_trimestrales.append(promedio_crudo)
 
     promedios_validos_finales = [p for p in resultados_finales_trimestrales if p is not None]
-    if usar_red:
-        promedio_final_total = (
-            sum(promedios_validos_finales) / len(promedios_validos_finales)
-            if promedios_validos_finales
-            else None
-        )
-        return {
-            "promedios_crudos_sin_redondear": resultados_crudos_trimestrales,
-            "promedios_crudos_redondeados": [redondeo_especial(p) for p in resultados_crudos_trimestrales],
-            "notas_finales_redondeadas": [redondeo_especial(p) for p in resultados_finales_trimestrales],
-            "nota_final_total_redondeada": redondeo_especial(promedio_final_total),
-        }
-
     if promedios_validos_finales:
         suma_dec = sum(Decimal(str(p)) for p in promedios_validos_finales)
-        nota_total_dec = redondear_2_decimales(suma_dec / Decimal(len(promedios_validos_finales)))
+        promedio_anual_crudo = suma_dec / Decimal(len(promedios_validos_finales))
+        nota_final_total = aplicar_redondeo(promedio_anual_crudo, modo_anu)
     else:
-        nota_total_dec = None
+        nota_final_total = None
 
     return {
         "promedios_crudos_sin_redondear": resultados_crudos_trimestrales,
-        "promedios_crudos_redondeados": [redondear_2_decimales(p) for p in resultados_crudos_trimestrales],
-        "notas_finales_redondeadas": [redondear_2_decimales(p) for p in resultados_finales_trimestrales],
-        "nota_final_total_redondeada": nota_total_dec,
+        "promedios_crudos_redondeados": [aplicar_redondeo(p, modo_per) for p in resultados_crudos_trimestrales],
+        "notas_finales_redondeadas": [aplicar_redondeo(p, modo_per) for p in resultados_finales_trimestrales],
+        "nota_final_total_redondeada": nota_final_total,
     }
 
 
@@ -456,11 +455,13 @@ def obtener_estadisticas_curso(
     desaprueba_hasta: int | None = None,
     usar_recuperatorio: bool | None = None,
     usar_redondeo: bool | None = None,
+    modo_redondeo_periodo: str | None = None,
+    modo_redondeo_anual: str | None = None,
 ) -> dict:
     """
     Calcula las estadísticas de rendimiento académico para un curso en un período dado,
     respetando el régimen (trimestral/cuatrimestral), el umbral configurable `desaprueba_hasta`,
-    la opción `usar_recuperatorio` y el redondeo opcional `usar_redondeo`.
+    la opción `usar_recuperatorio` y los modos de redondeo de período y anual.
     """
     if not isinstance(curso_data, dict):
         curso_data = {}
@@ -473,13 +474,22 @@ def obtener_estadisticas_curso(
         usar_recuperatorio if usar_recuperatorio is not None else curso_data.get(K_USAR_RECUPERATORIO, True),
         default=True,
     )
-    usar_red = normalizar_usar_redondeo(
-        usar_redondeo if usar_redondeo is not None else curso_data.get(K_USAR_REDONDEO, True),
-        default=True,
+    usar_red_raw = usar_redondeo if usar_redondeo is not None else curso_data.get(K_USAR_REDONDEO, True)
+    modo_per = normalizar_modo_redondeo(
+        modo_redondeo_periodo if modo_redondeo_periodo is not None else curso_data.get(K_MODO_REDONDEO_PERIODO),
+        usar_redondeo=usar_red_raw,
     )
-    nota_min_aprob = obtener_nota_minima_aprobacion(umbral)
-    corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
+    modo_anu = normalizar_modo_redondeo(
+        modo_redondeo_anual if modo_redondeo_anual is not None else curso_data.get(K_MODO_REDONDEO_ANUAL),
+        default=modo_per,
+    )
     claves_periodos = obtener_claves_periodos(reg)
+    periodo_idx = max(0, min(int(periodo_idx), 3))
+    es_anual = periodo_idx >= len(claves_periodos)
+    modo_activo = modo_anu if es_anual else modo_per
+    usar_red = modo_activo == REDONDEO_ENTERO
+    nota_min_aprob = obtener_nota_minima_aprobacion(umbral)
+    corte = obtener_corte_aprobacion(umbral, modo_redondeo=modo_activo)
     criterio = {
         "regimen": reg,
         "desaprueba_hasta": umbral,
@@ -487,10 +497,9 @@ def obtener_estadisticas_curso(
         "corte": corte,
         "usar_recuperatorio": usar_rec,
         "usar_redondeo": usar_red,
+        "modo_redondeo_periodo": modo_per,
+        "modo_redondeo_anual": modo_anu,
     }
-
-    periodo_idx = max(0, min(int(periodo_idx), 3))
-    es_anual = periodo_idx >= len(claves_periodos)
     alumnos_dict = curso_data.get(K_ALUMNOS, {})
     if not isinstance(alumnos_dict, dict) or not alumnos_dict:
         return {
@@ -535,7 +544,8 @@ def obtener_estadisticas_curso(
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
-            usar_redondeo=usar_red,
+            modo_redondeo_periodo=modo_per,
+            modo_redondeo_anual=modo_anu,
         )
 
         if not es_anual:

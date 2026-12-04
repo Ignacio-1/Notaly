@@ -515,6 +515,8 @@ class CursosView(ft.Container):
             nuevo_umbral: int,
             nuevo_recup: bool,
             nuevo_redondeo: bool | None = None,
+            nuevo_modo_per: str | None = None,
+            nuevo_modo_anu: str | None = None,
         ) -> None:
             exito, msg = self.state.update_curso_config(
                 colegio=colegio,
@@ -522,6 +524,8 @@ class CursosView(ft.Container):
                 desaprueba_hasta=nuevo_umbral,
                 usar_recuperatorio=nuevo_recup,
                 usar_redondeo=nuevo_redondeo,
+                modo_redondeo_periodo=nuevo_modo_per,
+                modo_redondeo_anual=nuevo_modo_anu,
             )
             if exito:
                 self._build_ui()
@@ -537,6 +541,8 @@ class CursosView(ft.Container):
             desaprueba_hasta_actual=cfg["desaprueba_hasta"],
             usar_recuperatorio_actual=cfg["usar_recuperatorio"],
             usar_redondeo_actual=cfg.get("usar_redondeo", True),
+            modo_redondeo_periodo_actual=cfg.get("modo_redondeo_periodo"),
+            modo_redondeo_anual_actual=cfg.get("modo_redondeo_anual"),
             notas_por_periodo=cfg["notas_por_periodo"],
             cant_notas_recup_cargadas=cant_recup,
             on_confirm=confirmar_config,

@@ -49,6 +49,9 @@ from core.constants import (
     K_DESAPRUEBA_HASTA,
     K_USAR_RECUPERATORIO,
     K_USAR_REDONDEO,
+    K_MODO_REDONDEO_PERIODO,
+    K_MODO_REDONDEO_ANUAL,
+    REDONDEO_ENTERO,
     REGIMEN_TRIMESTRAL,
     REGIMEN_CUATRIMESTRAL,
     DESAPRUEBA_HASTA_DEFAULT,
@@ -68,6 +71,7 @@ from core.constants import (
     normalizar_desaprueba_hasta,
     normalizar_usar_recuperatorio,
     normalizar_usar_redondeo,
+    normalizar_modo_redondeo,
     obtener_claves_periodos,
     obtener_notas_periodo_ordenadas,
     aplicar_notas_periodo_ordenadas,
@@ -530,10 +534,28 @@ class AppState:
 
     def get_usar_redondeo_colegio(self, nombre: str | None = None) -> bool:
         """Retorna la sugerencia de redondeo automático del colegio (default True)."""
+        return self.get_modo_redondeo_periodo_colegio(nombre) == REDONDEO_ENTERO
+
+    def get_modo_redondeo_periodo_colegio(self, nombre: str | None = None) -> str:
+        """Retorna el modo de redondeo sugerido del colegio para períodos ('entero'|'exacto'|'tercios')."""
         col = nombre or self.selected_colegio
         if not col or col not in self.data.get(K_COLEGIOS, {}):
-            return True
-        return normalizar_usar_redondeo(self.data[K_COLEGIOS][col].get(K_USAR_REDONDEO), default=True)
+            return REDONDEO_ENTERO
+        col_dict = self.data[K_COLEGIOS][col]
+        return normalizar_modo_redondeo(
+            col_dict.get(K_MODO_REDONDEO_PERIODO),
+            usar_redondeo=col_dict.get(K_USAR_REDONDEO, True),
+            default=REDONDEO_ENTERO,
+        )
+
+    def get_modo_redondeo_anual_colegio(self, nombre: str | None = None) -> str:
+        """Retorna el modo de redondeo sugerido del colegio para el promedio anual."""
+        col = nombre or self.selected_colegio
+        if not col or col not in self.data.get(K_COLEGIOS, {}):
+            return REDONDEO_ENTERO
+        col_dict = self.data[K_COLEGIOS][col]
+        per_default = self.get_modo_redondeo_periodo_colegio(col)
+        return normalizar_modo_redondeo(col_dict.get(K_MODO_REDONDEO_ANUAL), default=per_default)
 
     def contar_notas_tercer_trimestre_colegio(self, nombre: str | None = None) -> int:
         """Cuenta cuántos alumnos del colegio tienen al menos una nota cargada en el 3° Trimestre."""
@@ -565,6 +587,8 @@ class AppState:
         regimen: str = REGIMEN_TRIMESTRAL,
         desaprueba_hasta: int = DESAPRUEBA_HASTA_DEFAULT,
         usar_redondeo: bool = True,
+        modo_redondeo_periodo: str | None = None,
+        modo_redondeo_anual: str | None = None,
     ) -> tuple[bool, str]:
         """Crea un nuevo colegio con dirección, horarios, régimen, umbral y redondeo sugerido."""
         nombre = nombre.strip()
@@ -573,13 +597,17 @@ class AppState:
         if nombre in self.data.setdefault(K_COLEGIOS, {}):
             return False, f"El colegio '{nombre}' ya existe."
 
+        modo_per = normalizar_modo_redondeo(modo_redondeo_periodo, usar_redondeo=usar_redondeo)
+        modo_anu = normalizar_modo_redondeo(modo_redondeo_anual, default=modo_per)
         self.data[K_COLEGIOS][nombre] = {
             K_CURSOS: {},
             K_DIRECCION: (direccion or "").strip(),
             K_HORARIOS: (horarios or "").strip(),
             K_REGIMEN: normalizar_regimen(regimen),
             K_DESAPRUEBA_HASTA: normalizar_desaprueba_hasta(desaprueba_hasta),
-            K_USAR_REDONDEO: normalizar_usar_redondeo(usar_redondeo, default=True),
+            K_USAR_REDONDEO: modo_per == REDONDEO_ENTERO,
+            K_MODO_REDONDEO_PERIODO: modo_per,
+            K_MODO_REDONDEO_ANUAL: modo_anu,
         }
         self.save_data()
         return True, "Colegio creado exitosamente."
@@ -594,6 +622,8 @@ class AppState:
         regimen: str | None = None,
         desaprueba_hasta: int | None = None,
         usar_redondeo: bool | None = None,
+        modo_redondeo_periodo: str | None = None,
+        modo_redondeo_anual: str | None = None,
     ) -> tuple[bool, str]:
         """
         Actualiza el nombre, dirección, horarios, régimen y umbral default de un colegio.
@@ -628,8 +658,16 @@ class AppState:
                     self.estadisticas_periodo = 0
         if desaprueba_hasta is not None:
             col_dict[K_DESAPRUEBA_HASTA] = normalizar_desaprueba_hasta(desaprueba_hasta)
-        if usar_redondeo is not None:
-            col_dict[K_USAR_REDONDEO] = normalizar_usar_redondeo(usar_redondeo, default=True)
+        if modo_redondeo_periodo is not None:
+            modo_per = normalizar_modo_redondeo(modo_redondeo_periodo)
+            col_dict[K_MODO_REDONDEO_PERIODO] = modo_per
+            col_dict[K_USAR_REDONDEO] = modo_per == REDONDEO_ENTERO
+        elif usar_redondeo is not None:
+            usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+            col_dict[K_USAR_REDONDEO] = usar_red
+            col_dict[K_MODO_REDONDEO_PERIODO] = normalizar_modo_redondeo(usar_red)
+        if modo_redondeo_anual is not None:
+            col_dict[K_MODO_REDONDEO_ANUAL] = normalizar_modo_redondeo(modo_redondeo_anual)
 
         # Si cambió el nombre (incluso por diferencias de mayúsculas/minúsculas o palabras distintas)
         if nuevo_nombre != nombre_actual:
@@ -648,13 +686,17 @@ class AppState:
         if not col or col not in self.data.get(K_COLEGIOS, {}):
             return {}
         col_dict = self.data[K_COLEGIOS][col]
+        modo_per = self.get_modo_redondeo_periodo_colegio(col)
+        modo_anu = self.get_modo_redondeo_anual_colegio(col)
         return {
             K_NOMBRE: col,
             K_DIRECCION: col_dict.get(K_DIRECCION, ""),
             K_HORARIOS: col_dict.get(K_HORARIOS, ""),
             K_REGIMEN: normalizar_regimen(col_dict.get(K_REGIMEN)),
             K_DESAPRUEBA_HASTA: normalizar_desaprueba_hasta(col_dict.get(K_DESAPRUEBA_HASTA)),
-            K_USAR_REDONDEO: normalizar_usar_redondeo(col_dict.get(K_USAR_REDONDEO), default=True),
+            K_USAR_REDONDEO: modo_per == REDONDEO_ENTERO,
+            K_MODO_REDONDEO_PERIODO: modo_per,
+            K_MODO_REDONDEO_ANUAL: modo_anu,
             K_CURSOS: col_dict.get(K_CURSOS, {}),
         }
 
@@ -711,6 +753,8 @@ class AppState:
         desaprueba_hasta: int | None = None,
         usar_recuperatorio: bool = True,
         usar_redondeo: bool | None = None,
+        modo_redondeo_periodo: str | None = None,
+        modo_redondeo_anual: str | None = None,
     ) -> tuple[bool, str]:
         """
         Crea un nuevo curso dentro de un colegio con cantidad inicial de alumnos, horario,
@@ -750,12 +794,20 @@ class AppState:
             else normalizar_desaprueba_hasta(desaprueba_hasta, default=umbral_default_col)
         )
         recup_curso = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
-        redondeo_default_col = normalizar_usar_redondeo(colegio_data.get(K_USAR_REDONDEO), default=True)
-        redondeo_curso = (
-            redondeo_default_col
-            if usar_redondeo is None
-            else normalizar_usar_redondeo(usar_redondeo, default=redondeo_default_col)
+        modo_per_col = self.get_modo_redondeo_periodo_colegio(nombre_colegio)
+        modo_anu_col = self.get_modo_redondeo_anual_colegio(nombre_colegio)
+        if modo_redondeo_periodo is not None:
+            modo_per_curso = normalizar_modo_redondeo(modo_redondeo_periodo, default=modo_per_col)
+        elif usar_redondeo is not None:
+            modo_per_curso = normalizar_modo_redondeo(usar_redondeo, default=modo_per_col)
+        else:
+            modo_per_curso = modo_per_col
+        modo_anu_curso = (
+            normalizar_modo_redondeo(modo_redondeo_anual, default=modo_per_curso)
+            if modo_redondeo_anual is not None
+            else (modo_anu_col if modo_redondeo_periodo is None and usar_redondeo is None else modo_per_curso)
         )
+        redondeo_curso = modo_per_curso == REDONDEO_ENTERO
 
         alumnos_dict = {}
         if cantidad_alumnos > 0:
@@ -778,6 +830,8 @@ class AppState:
             K_DESAPRUEBA_HASTA: umbral_curso,
             K_USAR_RECUPERATORIO: recup_curso,
             K_USAR_REDONDEO: redondeo_curso,
+            K_MODO_REDONDEO_PERIODO: modo_per_curso,
+            K_MODO_REDONDEO_ANUAL: modo_anu_curso,
         }
         self.save_data()
         return True, "Curso creado exitosamente."
@@ -793,9 +847,23 @@ class AppState:
         return normalizar_usar_recuperatorio(curso_dict.get(K_USAR_RECUPERATORIO), default=True)
 
     def get_usar_redondeo_curso(self, colegio: str | None = None, curso: str | None = None) -> bool:
-        """Indica si el curso utiliza redondeo automático al entero. Default legacy: True."""
+        """Indica si el curso utiliza redondeo automático al entero en períodos. Default legacy: True."""
+        return self.get_modo_redondeo_periodo_curso(colegio, curso) == REDONDEO_ENTERO
+
+    def get_modo_redondeo_periodo_curso(self, colegio: str | None = None, curso: str | None = None) -> str:
+        """Retorna el modo de redondeo de períodos del curso ('entero'|'exacto'|'tercios')."""
         curso_dict = self.get_curso_data(colegio, curso)
-        return normalizar_usar_redondeo(curso_dict.get(K_USAR_REDONDEO), default=True)
+        return normalizar_modo_redondeo(
+            curso_dict.get(K_MODO_REDONDEO_PERIODO),
+            usar_redondeo=curso_dict.get(K_USAR_REDONDEO, True),
+            default=REDONDEO_ENTERO,
+        )
+
+    def get_modo_redondeo_anual_curso(self, colegio: str | None = None, curso: str | None = None) -> str:
+        """Retorna el modo de redondeo del promedio anual del curso ('entero'|'exacto'|'tercios')."""
+        curso_dict = self.get_curso_data(colegio, curso)
+        per_default = self.get_modo_redondeo_periodo_curso(colegio, curso)
+        return normalizar_modo_redondeo(curso_dict.get(K_MODO_REDONDEO_ANUAL), default=per_default)
 
     def get_config_evaluativa_curso(self, colegio: str | None = None, curso: str | None = None) -> dict:
         """Retorna la configuración evaluativa consolidada del curso y su colegio."""
@@ -803,11 +871,15 @@ class AppState:
         c_cur = curso or self.selected_curso
         reg = self.get_regimen_colegio(c_col)
         claves = obtener_claves_periodos(reg)
+        modo_per = self.get_modo_redondeo_periodo_curso(c_col, c_cur)
+        modo_anu = self.get_modo_redondeo_anual_curso(c_col, c_cur)
         return {
             K_REGIMEN: reg,
             K_DESAPRUEBA_HASTA: self.get_desaprueba_hasta_curso(c_col, c_cur),
             K_USAR_RECUPERATORIO: self.get_usar_recuperatorio_curso(c_col, c_cur),
-            K_USAR_REDONDEO: self.get_usar_redondeo_curso(c_col, c_cur),
+            K_USAR_REDONDEO: modo_per == REDONDEO_ENTERO,
+            K_MODO_REDONDEO_PERIODO: modo_per,
+            K_MODO_REDONDEO_ANUAL: modo_anu,
             "notas_por_periodo": {
                 k: len(self.get_nombres_columnas(c_col, c_cur, k)) for k in claves
             },
@@ -857,6 +929,8 @@ class AppState:
         desaprueba_hasta: int | None = None,
         usar_recuperatorio: bool | None = None,
         usar_redondeo: bool | None = None,
+        modo_redondeo_periodo: str | None = None,
+        modo_redondeo_anual: str | None = None,
         horario: str | None = None,
     ) -> tuple[bool, str]:
         """
@@ -872,8 +946,16 @@ class AppState:
             curso_dict[K_DESAPRUEBA_HASTA] = normalizar_desaprueba_hasta(desaprueba_hasta)
         if usar_recuperatorio is not None:
             curso_dict[K_USAR_RECUPERATORIO] = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
-        if usar_redondeo is not None:
-            curso_dict[K_USAR_REDONDEO] = normalizar_usar_redondeo(usar_redondeo, default=True)
+        if modo_redondeo_periodo is not None:
+            modo_per = normalizar_modo_redondeo(modo_redondeo_periodo)
+            curso_dict[K_MODO_REDONDEO_PERIODO] = modo_per
+            curso_dict[K_USAR_REDONDEO] = modo_per == REDONDEO_ENTERO
+        elif usar_redondeo is not None:
+            usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+            curso_dict[K_USAR_REDONDEO] = usar_red
+            curso_dict[K_MODO_REDONDEO_PERIODO] = normalizar_modo_redondeo(usar_red)
+        if modo_redondeo_anual is not None:
+            curso_dict[K_MODO_REDONDEO_ANUAL] = normalizar_modo_redondeo(modo_redondeo_anual)
         if horario is not None:
             curso_dict[K_HORARIO] = (horario or "").strip()
         self.curso_roster_version += 1

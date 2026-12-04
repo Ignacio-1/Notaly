@@ -132,7 +132,7 @@ def test_novedades_dialog_render_light_dark_y_acknowledge_una_vez(
         tokens=tok,
         state=st,
     )
-    assert VERSION_NOVEDADES_ACTUAL == "2.3.0"
+    assert VERSION_NOVEDADES_ACTUAL == "2.4.0"
     assert len(NOVEDADES_VERSION_ACTUAL) == 7
     assert "Redondeo" in NOVEDADES_VERSION_ACTUAL[0]["titulo"]
     assert "Copias de seguridad" in NOVEDADES_VERSION_ACTUAL[1]["titulo"]
@@ -191,7 +191,7 @@ def test_reaparicion_unica_al_actualizar_desde_220_a_230(tmp_path: Path, monkeyp
     assert st.debe_mostrar_novedades() is True
     assert st.marcar_novedades_vistas() is True
     assert st.debe_mostrar_novedades() is False
-    assert gestor_datos.leer_ultima_version_novedades() == "2.3.0"
+    assert gestor_datos.leer_ultima_version_novedades() == "2.4.0"
 
 
 def test_main_muestra_novedades_solo_primera_vez_tras_actualizacion(tmp_path: Path, monkeypatch):

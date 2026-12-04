@@ -21,8 +21,14 @@ from core.constants import (
     MIN_NOTAS_PERIODO,
     REGIMEN_CUATRIMESTRAL,
     REGIMEN_TRIMESTRAL,
+    REDONDEO_ENTERO,
+    REDONDEO_EXACTO,
+    REDONDEO_TERCIOS,
+    aplicar_redondeo,
     crear_nombres_columnas_default,
+    formatear_nota,
     normalizar_desaprueba_hasta,
+    normalizar_modo_redondeo,
     normalizar_regimen,
     normalizar_usar_redondeo,
     obtener_nombre_regimen_visible,
@@ -1169,6 +1175,178 @@ class CreateCursoDialog(ft.AlertDialog):
         close_dialog_safe(self.app_page, self)
 
 
+_MODO_REDONDEO_OPCIONES: tuple[tuple[str, str], ...] = (
+    (REDONDEO_ENTERO, "Entero"),
+    (REDONDEO_EXACTO, "Exacto"),
+    (REDONDEO_TERCIOS, ".33 / .66"),
+)
+
+_MODO_REDONDEO_DESC: dict[str, str] = {
+    REDONDEO_ENTERO: "entero (ej. 7,50 → 8)",
+    REDONDEO_EXACTO: "exacto a 2 decimales (ej. 7,67)",
+    REDONDEO_TERCIOS: "tercios .00 / .33 / .66 (ej. 7,66)",
+}
+
+
+def _generar_preview_redondeo(
+    modo_periodo: str,
+    modo_anual: str,
+    umbral: int,
+    regimen: str = REGIMEN_TRIMESTRAL,
+) -> str:
+    """Genera un resumen editorial en vivo con ejemplo concreto para la combinación elegida."""
+    es_cuat = normalizar_regimen(regimen) == REGIMEN_CUATRIMESTRAL
+    lbl_per = "Cuatrimestres" if es_cuat else "Trimestres"
+    # Ejemplo realista: notas con promedio 7.50 y 8.00 (y 7.666... si trimestral)
+    crudos = [7.50, 8.00] if es_cuat else [7.0, 8.0, 8.0]
+    if modo_periodo != REDONDEO_ENTERO and not es_cuat:
+        crudos = [7.50, 8.00, 7.50]
+    vals_per = [aplicar_redondeo(v, modo_periodo) for v in crudos]
+    prom_anual_crudo = sum(vals_per) / len(vals_per)
+    val_anual = aplicar_redondeo(prom_anual_crudo, modo_anual)
+    txt_pers = " · ".join(formatear_nota(v, modo_redondeo=modo_periodo) for v in vals_per)
+    txt_anual = formatear_nota(val_anual, modo_redondeo=modo_anual)
+    corte_anual = f"{umbral},50" if modo_anual == REDONDEO_ENTERO else f"{umbral + 1},00"
+    if modo_periodo == modo_anual:
+        desc = f"{lbl_per} y anual en {_MODO_REDONDEO_DESC[modo_periodo]}."
+    else:
+        desc = (
+            f"{lbl_per} en {_MODO_REDONDEO_DESC[modo_periodo]}; "
+            f"anual en {_MODO_REDONDEO_DESC[modo_anual]}."
+        )
+    return f"{desc}\nEj: {txt_pers} → Anual: {txt_anual} (aprueba desde {corte_anual})."
+
+
+def _build_redondeo_dual_block(
+    *,
+    modo_periodo: str,
+    modo_anual: str,
+    regimen: str,
+    on_select_periodo: Callable[[str], None],
+    on_select_anual: Callable[[str], None],
+    tokens: ThemeTokens,
+) -> tuple[ft.Container, dict[str, ft.Container], dict[str, ft.Container]]:
+    """
+    Construye el bloque integrado de configuración de redondeo independiente
+    para períodos (Trimestre/Cuatrimestre) y Promedio Anual.
+    """
+    tok = tokens
+    es_cuat = normalizar_regimen(regimen) == REGIMEN_CUATRIMESTRAL
+    lbl_per = "En cada cuatrimestre" if es_cuat else "En cada trimestre"
+
+    def _crear_fila_chips(
+        valor_activo: str,
+        callback: Callable[[str], None],
+    ) -> tuple[ft.Row, dict[str, ft.Container]]:
+        chips: dict[str, ft.Container] = {}
+        controles: list[ft.Control] = []
+        for clave, etiqueta in _MODO_REDONDEO_OPCIONES:
+            sel = clave == valor_activo
+            chip = ft.Container(
+                expand=True,
+                height=36,
+                alignment=ft.Alignment.CENTER,
+                border_radius=RADIUS_SM,
+                bgcolor=tok.surface_primary if sel else tok.bg_canvas,
+                border=ft.Border.all(1.5 if sel else 1, tok.accent_primary if sel else tok.border_hairline),
+                padding=ft.Padding.symmetric(horizontal=4, vertical=4),
+                content=ft.Text(
+                    etiqueta,
+                    size=12,
+                    weight=ft.FontWeight.W_600,
+                    color=tok.accent_primary if sel else tok.text_secondary,
+                    max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+                on_click=lambda _e, c=clave: callback(c),
+            )
+            chips[clave] = chip
+            controles.append(chip)
+        return ft.Row(spacing=6, controls=controles), chips
+
+    row_per, chips_per = _crear_fila_chips(modo_periodo, on_select_periodo)
+    row_anu, chips_anu = _crear_fila_chips(modo_anual, on_select_anual)
+
+    bloque = ft.Container(
+        bgcolor=tok.bg_canvas,
+        border=ft.Border.all(1, tok.border_hairline),
+        border_radius=RADIUS_SM,
+        padding=ft.Padding.symmetric(horizontal=SPACE_SM, vertical=SPACE_SM),
+        content=ft.Column(
+            tight=True,
+            spacing=SPACE_SM,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[
+                ft.Column(
+                    tight=True,
+                    spacing=2,
+                    controls=[
+                        ft.Text(
+                            "Redondeo de promedios",
+                            size=13,
+                            weight=ft.FontWeight.W_600,
+                            color=tok.text_primary,
+                        ),
+                        ft.Text(
+                            "Configurá por separado cada período y el promedio anual.",
+                            size=11,
+                            color=tok.text_secondary,
+                        ),
+                    ],
+                ),
+                ft.Column(
+                    tight=True,
+                    spacing=4,
+                    controls=[
+                        ft.Text(lbl_per, size=11, weight=ft.FontWeight.W_600, color=tok.text_secondary),
+                        row_per,
+                    ],
+                ),
+                ft.Column(
+                    tight=True,
+                    spacing=4,
+                    controls=[
+                        ft.Text("En el promedio anual", size=11, weight=ft.FontWeight.W_600, color=tok.text_secondary),
+                        row_anu,
+                    ],
+                ),
+            ],
+        ),
+    )
+    return bloque, chips_per, chips_anu
+
+
+def _estilizar_chips_redondeo(
+    chips: dict[str, ft.Container],
+    valor_activo: str,
+    tokens: ThemeTokens,
+) -> None:
+    """Actualiza el estado visual activo/inactivo de una fila de chips de redondeo."""
+    for clave, chip in chips.items():
+        sel = clave == valor_activo
+        chip.bgcolor = tokens.surface_primary if sel else tokens.bg_canvas
+        chip.border = ft.Border.all(1.5 if sel else 1, tokens.accent_primary if sel else tokens.border_hairline)
+        if isinstance(chip.content, ft.Text):
+            chip.content.color = tokens.accent_primary if sel else tokens.text_secondary
+
+
+class _SwitchRedondeoProxy:
+    """Adaptador retrocompatible para pruebas o callers que leen/escriben `sw_redondeo.value`."""
+
+    def __init__(self, getter: Callable[[], bool], setter: Callable[[bool], None]) -> None:
+        self._getter = getter
+        self._setter = setter
+        self.on_change = lambda _e=None: self._setter(self._getter())
+
+    @property
+    def value(self) -> bool:
+        return self._getter()
+
+    @value.setter
+    def value(self, val: bool) -> None:
+        self._setter(bool(val))
+
+
 class CursoConfigDialog(ft.AlertDialog):
     """
     Modal para consultar la información completa del curso y editar su criterio
@@ -1185,6 +1363,8 @@ class CursoConfigDialog(ft.AlertDialog):
         desaprueba_hasta_actual: int,
         usar_recuperatorio_actual: bool,
         usar_redondeo_actual: bool = True,
+        modo_redondeo_periodo_actual: str | None = None,
+        modo_redondeo_anual_actual: str | None = None,
         notas_por_periodo: dict[str, int] | None = None,
         cant_notas_recup_cargadas: int = 0,
         on_confirm: Callable[..., Any],
@@ -1196,9 +1376,18 @@ class CursoConfigDialog(ft.AlertDialog):
         self.tokens = resolve_tokens(tokens=tokens, page=page)
         tok = self.tokens
 
+        self.regimen_val = normalizar_regimen(regimen)
         self.desaprueba_hasta_val = normalizar_desaprueba_hasta(desaprueba_hasta_actual)
         self.recup_inicial = bool(usar_recuperatorio_actual)
-        self.redondeo_inicial = normalizar_usar_redondeo(usar_redondeo_actual, default=True)
+        self.modo_redondeo_periodo_inicial = normalizar_modo_redondeo(
+            modo_redondeo_periodo_actual, usar_redondeo=usar_redondeo_actual
+        )
+        self.modo_redondeo_anual_inicial = normalizar_modo_redondeo(
+            modo_redondeo_anual_actual, default=self.modo_redondeo_periodo_inicial
+        )
+        self.modo_redondeo_periodo_val = self.modo_redondeo_periodo_inicial
+        self.modo_redondeo_anual_val = self.modo_redondeo_anual_inicial
+        self.redondeo_inicial = self.modo_redondeo_periodo_inicial == REDONDEO_ENTERO
         self.cant_notas_recup_cargadas = max(0, int(cant_notas_recup_cargadas or 0))
 
         reg_vis = obtener_nombre_regimen_visible(regimen)
@@ -1295,29 +1484,18 @@ class CursoConfigDialog(ft.AlertDialog):
         )
         self.aviso_recup_oculto.visible = False
 
-        self.sw_redondeo = ft.Switch(
-            value=self.redondeo_inicial,
-            active_color=tok.accent_primary,
-            on_change=lambda _e: self._al_cambiar_redondeo(),
+        fila_redondeo, self._chips_red_per, self._chips_red_anu = _build_redondeo_dual_block(
+            modo_periodo=self.modo_redondeo_periodo_val,
+            modo_anual=self.modo_redondeo_anual_val,
+            regimen=self.regimen_val,
+            on_select_periodo=self._seleccionar_redondeo_periodo,
+            on_select_anual=self._seleccionar_redondeo_anual,
+            tokens=tok,
         )
-        fila_redondeo = ft.Container(
-            bgcolor=tok.bg_canvas,
-            border=ft.Border.all(1, tok.border_hairline),
-            border_radius=RADIUS_SM,
-            padding=ft.Padding.symmetric(horizontal=SPACE_SM, vertical=SPACE_XS),
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Text(
-                        "Redondeo automático de promedios",
-                        size=13,
-                        weight=ft.FontWeight.W_600,
-                        color=tok.text_primary,
-                        expand=True,
-                    ),
-                    self.sw_redondeo,
-                ],
+        self.sw_redondeo = _SwitchRedondeoProxy(
+            getter=lambda: self.modo_redondeo_periodo_val == REDONDEO_ENTERO,
+            setter=lambda val: self._seleccionar_redondeo_periodo(
+                REDONDEO_ENTERO if val else REDONDEO_EXACTO, sync_anual=True
             ),
         )
         self.banner_redondeo = _editorial_info_banner("", tok)
@@ -1384,25 +1562,25 @@ class CursoConfigDialog(ft.AlertDialog):
 
     def _refrescar_umbral_ui(self, *, update: bool = False) -> None:
         u = self.desaprueba_hasta_val
-        usar_red = bool(self.sw_redondeo.value)
+        modo_per = self.modo_redondeo_periodo_val
+        modo_anu = self.modo_redondeo_anual_val
+        usar_red = modo_per == REDONDEO_ENTERO
         self.lbl_umbral_num.value = str(u)
         self.lbl_umbral_preview.value = f"Desaprueba: 1-{u} · Aprueba: {u + 1}-10"
         if usar_red:
             self.lbl_umbral_ayuda.value = (
                 f"Promedios menores a {u}.50 desaprueban; desde {u}.50 aprueban (redondeo estándar)."
             )
-            self._set_banner_text(
-                self.banner_redondeo,
-                "Redondeo estándar activado: los promedios se redondean al entero (ej. 5,50 -> 6).",
-            )
         else:
             self.lbl_umbral_ayuda.value = (
-                f"Promedios menores a {u + 1},00 desaprueban; desde {u + 1},00 aprueban (sin redondeo)."
+                f"Promedios menores a {u + 1},00 desaprueban; desde {u + 1},00 aprueban (corte exacto)."
             )
-            self._set_banner_text(
-                self.banner_redondeo,
-                "Sin redondeo: promedios con 2 decimales fijos (ej. 6,67). El corte pasa a ser exacto.",
-            )
+        _estilizar_chips_redondeo(self._chips_red_per, modo_per, self.tokens)
+        _estilizar_chips_redondeo(self._chips_red_anu, modo_anu, self.tokens)
+        self._set_banner_text(
+            self.banner_redondeo,
+            _generar_preview_redondeo(modo_per, modo_anu, u, self.regimen_val),
+        )
         self.btn_umbral_dec.disabled = u <= DESAPRUEBA_HASTA_MIN
         self.btn_umbral_inc.disabled = u >= DESAPRUEBA_HASTA_MAX
         if update:
@@ -1413,6 +1591,16 @@ class CursoConfigDialog(ft.AlertDialog):
                     self.app_page.update()
             except Exception:
                 pass
+
+    def _seleccionar_redondeo_periodo(self, modo: str, *, sync_anual: bool = False) -> None:
+        self.modo_redondeo_periodo_val = normalizar_modo_redondeo(modo)
+        if sync_anual:
+            self.modo_redondeo_anual_val = self.modo_redondeo_periodo_val
+        self._refrescar_umbral_ui(update=True)
+
+    def _seleccionar_redondeo_anual(self, modo: str) -> None:
+        self.modo_redondeo_anual_val = normalizar_modo_redondeo(modo)
+        self._refrescar_umbral_ui(update=True)
 
     def _al_cambiar_redondeo(self) -> None:
         self._refrescar_umbral_ui(update=True)
@@ -1428,27 +1616,46 @@ class CursoConfigDialog(ft.AlertDialog):
         except Exception:
             pass
 
-    def _invocar_on_confirm(self, umbral: int, recup: bool, redondeo: bool) -> None:
+    def _invocar_on_confirm(
+        self,
+        umbral: int,
+        recup: bool,
+        redondeo: bool,
+        modo_per: str | None = None,
+        modo_anu: str | None = None,
+    ) -> None:
+        m_per = modo_per or self.modo_redondeo_periodo_val
+        m_anu = modo_anu or self.modo_redondeo_anual_val
         try:
-            self.on_confirm(umbral, recup, redondeo)
+            self.on_confirm(umbral, recup, redondeo, m_per, m_anu)
         except TypeError:
-            self.on_confirm(umbral, recup)
+            try:
+                self.on_confirm(umbral, recup, redondeo)
+            except TypeError:
+                self.on_confirm(umbral, recup)
 
     def _aplicar_cambios(self) -> None:
         self._cerrar()
         self._invocar_on_confirm(
             self.desaprueba_hasta_val,
             bool(self.sw_recuperatorio.value),
-            bool(self.sw_redondeo.value),
+            self.modo_redondeo_periodo_val == REDONDEO_ENTERO,
+            self.modo_redondeo_periodo_val,
+            self.modo_redondeo_anual_val,
         )
 
     def _confirmar(self) -> None:
         nuevo_recup = bool(self.sw_recuperatorio.value)
-        nuevo_redondeo = bool(self.sw_redondeo.value)
+        nuevo_modo_per = self.modo_redondeo_periodo_val
+        nuevo_modo_anu = self.modo_redondeo_anual_val
+        nuevo_redondeo = nuevo_modo_per == REDONDEO_ENTERO
         desactivando_recup = (
             self.recup_inicial and not nuevo_recup and self.cant_notas_recup_cargadas > 0
         )
-        cambio_redondeo = nuevo_redondeo != self.redondeo_inicial
+        cambio_redondeo = (
+            nuevo_modo_per != self.modo_redondeo_periodo_inicial
+            or nuevo_modo_anu != self.modo_redondeo_anual_inicial
+        )
 
         if (desactivando_recup or cambio_redondeo) and self.app_page is not None:
             tok = self.tokens
@@ -1456,7 +1663,15 @@ class CursoConfigDialog(ft.AlertDialog):
 
             partes_msg: list[str] = []
             if cambio_redondeo:
-                modo_txt = "Redondeo estándar (enteros)" if nuevo_redondeo else "Sin redondeo (2 decimales)"
+                etiquetas = {
+                    REDONDEO_ENTERO: "Entero",
+                    REDONDEO_EXACTO: "Exacto (2 decimales)",
+                    REDONDEO_TERCIOS: "Tercios (.33 / .66)",
+                }
+                if nuevo_modo_per == nuevo_modo_anu:
+                    modo_txt = etiquetas[nuevo_modo_per]
+                else:
+                    modo_txt = f"Períodos: {etiquetas[nuevo_modo_per]} · Anual: {etiquetas[nuevo_modo_anu]}"
                 partes_msg.append(
                     f"Vas a cambiar el cálculo del curso a {modo_txt}.\n\n"
                     "• Ninguna calificación cargada se borrará.\n"
@@ -1478,7 +1693,13 @@ class CursoConfigDialog(ft.AlertDialog):
 
             def _confirmar_todo(_e=None) -> None:
                 close_dialog_safe(self.app_page, dlg_conf)
-                self._invocar_on_confirm(self.desaprueba_hasta_val, nuevo_recup, nuevo_redondeo)
+                self._invocar_on_confirm(
+                    self.desaprueba_hasta_val,
+                    nuevo_recup,
+                    nuevo_redondeo,
+                    nuevo_modo_per,
+                    nuevo_modo_anu,
+                )
 
             dlg_conf = NotalyCompactDialog(
                 page=self.app_page,

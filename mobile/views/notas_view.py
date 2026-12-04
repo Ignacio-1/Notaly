@@ -256,6 +256,20 @@ class NotasView(ft.Container):
             return bool(self.state.get_usar_redondeo_curso(colegio, curso))
         return True
 
+    def _get_modos_redondeo_curso(self) -> tuple[str, str]:
+        """Retorna (modo_periodo, modo_anual) del curso actual ('entero'|'exacto'|'tercios')."""
+        colegio = self.state.selected_colegio or ""
+        curso = self.state.selected_curso or ""
+        if hasattr(self.state, "get_modo_redondeo_periodo_curso") and hasattr(
+            self.state, "get_modo_redondeo_anual_curso"
+        ):
+            return (
+                self.state.get_modo_redondeo_periodo_curso(colegio, curso),
+                self.state.get_modo_redondeo_anual_curso(colegio, curso),
+            )
+        legacy = "entero" if self._get_usar_redondeo_curso() else "exacto"
+        return legacy, legacy
+
     def _color_por_nota(self, nota: int | float | None) -> tuple[str, str]:
         """Retorna (bgcolor, fgcolor) accesibles según calificación, umbral y tema."""
         tok = resolve_tokens(page=self.app_page, state=self.state)
@@ -802,8 +816,10 @@ class NotasView(ft.Container):
 
         tok = resolve_tokens(page=self.app_page, state=self.state)
         reg, umbral, usar_rec = self._get_criterio_curso()
-        usar_red = self._get_usar_redondeo_curso()
-        corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
+        modo_per, modo_anu = self._get_modos_redondeo_curso()
+        usar_red_per = modo_per == "entero"
+        usar_red_anu = modo_anu == "entero"
+        corte_anual = obtener_corte_aprobacion(umbral, modo_redondeo=modo_anu)
         es_cuat = reg == REGIMEN_CUATRIMESTRAL
 
         calcs = procesar_calificaciones_alumno(
@@ -811,7 +827,8 @@ class NotasView(ft.Container):
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
-            usar_redondeo=usar_red,
+            modo_redondeo_periodo=modo_per,
+            modo_redondeo_anual=modo_anu,
         )
         nfr = calcs["notas_finales_redondeadas"]
         t1 = nfr[0] if len(nfr) > 0 else None
@@ -820,7 +837,7 @@ class NotasView(ft.Container):
         total = calcs["nota_final_total_redondeada"]
 
         if total is not None:
-            if total >= corte:
+            if total >= corte_anual:
                 estado_str = "Aprobado"
                 estado_bg = tok.pass_bg
                 estado_fg = tok.pass_fg
@@ -837,32 +854,32 @@ class NotasView(ft.Container):
             estado_icon = ft.Icons.REMOVE_CIRCLE_OUTLINE
 
         ref_anual["t1_container"].set_state(
-            value=formatear_nota(t1, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(t1, modo_redondeo=modo_per, default="--"),
             elevated_empty=True,
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_per,
         )
         ref_anual["t2_container"].set_state(
-            value=formatear_nota(t2, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(t2, modo_redondeo=modo_per, default="--"),
             elevated_empty=True,
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_per,
         )
         ref_anual["t3_container"].set_state(
-            value=formatear_nota(t3, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(t3, modo_redondeo=modo_per, default="--"),
             elevated_empty=True,
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_per,
         )
         ref_anual["promedio_anual_container"].set_state(
-            value=formatear_nota(total, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(total, modo_redondeo=modo_anu, default="--"),
             elevated_empty=True,
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_anu,
         )
 
         ref_anual["estado_text"].value = estado_str
@@ -925,25 +942,28 @@ class NotasView(ft.Container):
                 if sid in self.chevron_icons:
                     self.chevron_icons[sid].visible = False
 
+                modo_per, modo_anu = self._get_modos_redondeo_curso()
+                usar_red_anu = modo_anu == "entero"
                 calcs = procesar_calificaciones_alumno(
                     alumnos.get(sid, {}).get("trimestres", {}),
                     regimen=reg,
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
-                    usar_redondeo=usar_red,
+                    modo_redondeo_periodo=modo_per,
+                    modo_redondeo_anual=modo_anu,
                 )
                 total = calcs["nota_final_total_redondeada"]
                 row_cell = self.alumnos_celdas.get(sid, {}).get("row_fin_cell")
                 if row_cell is not None:
                     row_cell.set_state(
-                        value=formatear_nota(total, usar_redondeo=usar_red, default="--"),
+                        value=formatear_nota(total, modo_redondeo=modo_anu, default="--"),
                         elevated_empty=True,
                         tokens=tok,
                         desaprueba_hasta=umbral,
-                        usar_redondeo=usar_red,
+                        usar_redondeo=usar_red_anu,
                     )
                 stripe = self._stripe_color_for_alumno(
-                    None, total, False, True, tok, desaprueba_hasta=umbral, usar_redondeo=usar_red
+                    None, total, False, True, tok, desaprueba_hasta=umbral, usar_redondeo=usar_red_anu
                 )
                 self.tarjetas_alumnos[sid].border = ft.Border.only(
                     left=ft.BorderSide(3, stripe),
@@ -1140,13 +1160,17 @@ class NotasView(ft.Container):
             if id_str not in self.name_drafts:
                 self.name_drafts[id_str] = {"apellido": ap_act, "nombre": nom_act}
 
+            modo_per, modo_anu = self._get_modos_redondeo_curso()
+            usar_red_per = modo_per == "entero"
+            usar_red_anu = modo_anu == "entero"
             trimestres = al_data.get("trimestres", {})
             calcs = procesar_calificaciones_alumno(
                 trimestres,
                 regimen=reg,
                 desaprueba_hasta=umbral,
                 usar_recuperatorio=usar_rec,
-                usar_redondeo=usar_red,
+                modo_redondeo_periodo=modo_per,
+                modo_redondeo_anual=modo_anu,
             )
             total = calcs["nota_final_total_redondeada"]
             pcr_list = calcs["promedios_crudos_redondeados"]
@@ -1160,7 +1184,7 @@ class NotasView(ft.Container):
             is_open = str(self.expanded_student_id) == id_str
 
             prom_anual_txt = tabular_text(
-                f"Promedio anual: {formatear_nota(total, usar_redondeo=usar_red, default='--')}",
+                f"Promedio anual: {formatear_nota(total, modo_redondeo=modo_anu, default='--')}",
                 size=11,
                 color=tok.text_secondary,
             )
@@ -1168,33 +1192,35 @@ class NotasView(ft.Container):
 
             # Celdas del período activo (prom y nota final dominante)
             prom_cell = GradeCell(
-                value=formatear_nota(prom_crudo_red, usar_redondeo=usar_red, default="--"),
+                value=formatear_nota(prom_crudo_red, modo_redondeo=modo_per, default="--"),
                 tokens=tok,
                 dominant=False,
-                width=54 if not usar_red else 48,
+                width=54 if not usar_red_per else 48,
                 height=38,
                 desaprueba_hasta=umbral,
-                usar_redondeo=usar_red,
+                usar_redondeo=usar_red_per,
             )
             fin_cell = GradeCell(
-                value=formatear_nota(nota_final_red, usar_redondeo=usar_red, default="--"),
+                value=formatear_nota(nota_final_red, modo_redondeo=modo_per, default="--"),
                 tokens=tok,
                 dominant=True,
-                width=58 if not usar_red else 52,
+                width=58 if not usar_red_per else 52,
                 height=40,
                 desaprueba_hasta=umbral,
-                usar_redondeo=usar_red,
+                usar_redondeo=usar_red_per,
             )
             row_fin_val = total if es_modo_anual else nota_final_red
+            modo_row = modo_anu if es_modo_anual else modo_per
+            usar_red_row = modo_row == "entero"
             row_fin_cell = GradeCell(
-                value=formatear_nota(row_fin_val, usar_redondeo=usar_red, default="--"),
+                value=formatear_nota(row_fin_val, modo_redondeo=modo_row, default="--"),
                 tokens=tok,
                 dominant=True,
                 elevated_empty=es_modo_anual,
-                width=56 if not usar_red else 48,
+                width=56 if not usar_red_row else 48,
                 height=40,
                 desaprueba_hasta=umbral,
-                usar_redondeo=usar_red,
+                usar_redondeo=usar_red_row,
             )
 
             # Slots dinámicos (1..8 notas + Recup condicional)
@@ -1862,8 +1888,10 @@ class NotasView(ft.Container):
 
         tok = resolve_tokens(page=self.app_page, state=self.state)
         reg, umbral, usar_rec = self._get_criterio_curso()
-        usar_red = self._get_usar_redondeo_curso()
-        corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
+        modo_per, modo_anu = self._get_modos_redondeo_curso()
+        usar_red_per = modo_per == "entero"
+        usar_red_anu = modo_anu == "entero"
+        corte = obtener_corte_aprobacion(umbral, modo_redondeo=modo_per)
         trim_idx = self.state.active_trimestre if 0 <= self.state.active_trimestre < 3 else 0
         nombre_trim = NOMBRES_TRIMESTRES[trim_idx]
         nombres_cols = self.state.get_nombres_columnas(colegio, curso, trim_idx)
@@ -1876,7 +1904,8 @@ class NotasView(ft.Container):
             regimen=reg,
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
-            usar_redondeo=usar_red,
+            modo_redondeo_periodo=modo_per,
+            modo_redondeo_anual=modo_anu,
         )
         pcr_list = calcs["promedios_crudos_redondeados"]
         nfr_list = calcs["notas_finales_redondeadas"]
@@ -1923,38 +1952,40 @@ class NotasView(ft.Container):
             )
 
         celdas["prom_container"].set_state(
-            value=formatear_nota(prom_crudo_red, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(prom_crudo_red, modo_redondeo=modo_per, default="--"),
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_per,
         )
         celdas["fin_container"].set_state(
-            value=formatear_nota(nota_final_red, usar_redondeo=usar_red, default="--"),
+            value=formatear_nota(nota_final_red, modo_redondeo=modo_per, default="--"),
             tokens=tok,
             desaprueba_hasta=umbral,
-            usar_redondeo=usar_red,
+            usar_redondeo=usar_red_per,
         )
         es_anual = self.state.active_trimestre >= 3
         total = calcs["nota_final_total_redondeada"]
         row_val = total if es_anual else nota_final_red
+        modo_row = modo_anu if es_anual else modo_per
+        usar_red_row = modo_row == "entero"
         if celdas.get("row_fin_cell") is not None:
             celdas["row_fin_cell"].set_state(
-                value=formatear_nota(row_val, usar_redondeo=usar_red, default="--"),
+                value=formatear_nota(row_val, modo_redondeo=modo_row, default="--"),
                 elevated_empty=es_anual,
                 tokens=tok,
                 desaprueba_hasta=umbral,
-                usar_redondeo=usar_red,
+                usar_redondeo=usar_red_row,
             )
 
         if id_str in self.promedio_anual_labels:
             self.promedio_anual_labels[id_str].value = (
-                f"Promedio anual: {formatear_nota(total, usar_redondeo=usar_red, default='--')}"
+                f"Promedio anual: {formatear_nota(total, modo_redondeo=modo_anu, default='--')}"
             )
 
         if id_str in self.tarjetas_alumnos:
             is_exp = str(self.expanded_student_id) == id_str and not es_anual
             stripe = self._stripe_color_for_alumno(
-                nota_final_red, total, is_exp, es_anual, tok, desaprueba_hasta=umbral, usar_redondeo=usar_red
+                nota_final_red, total, is_exp, es_anual, tok, desaprueba_hasta=umbral, usar_redondeo=usar_red_row
             )
             self.tarjetas_alumnos[id_str].border = ft.Border.only(
                 left=ft.BorderSide(3, stripe),
@@ -2397,6 +2428,8 @@ class NotasView(ft.Container):
             nuevo_umbral: int,
             nuevo_recup: bool,
             nuevo_redondeo: bool | None = None,
+            nuevo_modo_per: str | None = None,
+            nuevo_modo_anu: str | None = None,
         ) -> None:
             exito, msg = self.state.update_curso_config(
                 colegio=colegio,
@@ -2404,6 +2437,8 @@ class NotasView(ft.Container):
                 desaprueba_hasta=nuevo_umbral,
                 usar_recuperatorio=nuevo_recup,
                 usar_redondeo=nuevo_redondeo,
+                modo_redondeo_periodo=nuevo_modo_per,
+                modo_redondeo_anual=nuevo_modo_anu,
             )
             if exito:
                 self._build_ui()
@@ -2419,6 +2454,8 @@ class NotasView(ft.Container):
             desaprueba_hasta_actual=cfg["desaprueba_hasta"],
             usar_recuperatorio_actual=cfg["usar_recuperatorio"],
             usar_redondeo_actual=cfg.get("usar_redondeo", True),
+            modo_redondeo_periodo_actual=cfg.get("modo_redondeo_periodo"),
+            modo_redondeo_anual_actual=cfg.get("modo_redondeo_anual"),
             notas_por_periodo=cfg["notas_por_periodo"],
             cant_notas_recup_cargadas=cant_recup,
             on_confirm=confirmar_config,

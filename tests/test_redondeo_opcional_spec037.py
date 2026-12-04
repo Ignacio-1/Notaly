@@ -402,10 +402,10 @@ class TestUIMovilSpec037:
             page=page,
             tokens=tok,
         )
-        assert "Sin redondeo" in _walk_texts(dlg_cfg.banner_redondeo)
+        assert "exacto" in _walk_texts(dlg_cfg.banner_redondeo).lower()
         dlg_cfg.sw_redondeo.value = True
         dlg_cfg.sw_redondeo.on_change(None)
-        assert "Redondeo estándar" in _walk_texts(dlg_cfg.banner_redondeo)
+        assert "entero" in _walk_texts(dlg_cfg.banner_redondeo).lower()
         dlg_cfg._confirmar()
         assert len(page._dialogs_shown) == 1
         dlg_n2 = page._dialogs_shown[0]

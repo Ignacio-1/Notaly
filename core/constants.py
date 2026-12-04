@@ -42,6 +42,14 @@ K_REGIMEN = "regimen"
 K_DESAPRUEBA_HASTA = "desaprueba_hasta"
 K_USAR_RECUPERATORIO = "usar_recuperatorio"
 K_USAR_REDONDEO = "usar_redondeo"
+K_MODO_REDONDEO_PERIODO = "modo_redondeo_periodo"
+K_MODO_REDONDEO_ANUAL = "modo_redondeo_anual"
+
+# --- Modos de redondeo configurables por período y anual ---
+REDONDEO_ENTERO = "entero"
+REDONDEO_EXACTO = "exacto"
+REDONDEO_TERCIOS = "tercios"
+MODOS_REDONDEO_VALIDOS = (REDONDEO_ENTERO, REDONDEO_EXACTO, REDONDEO_TERCIOS)
 
 # --- Régimen evaluativo y configuración por colegio/curso (SPEC-035) ---
 REGIMEN_TRIMESTRAL = "trimestral"
@@ -212,12 +220,37 @@ def normalizar_usar_redondeo(valor: object = None, default: bool = True) -> bool
         return valor
     if isinstance(valor, str):
         low = valor.strip().lower()
-        if low in ("false", "0", "no", "off"):
+        if low in ("false", "0", "no", "off", REDONDEO_EXACTO, REDONDEO_TERCIOS):
             return False
-        if low in ("true", "1", "si", "sí", "on"):
+        if low in ("true", "1", "si", "sí", "on", REDONDEO_ENTERO):
             return True
         return bool(default)
     return bool(valor)
+
+
+def normalizar_modo_redondeo(
+    valor: object = None,
+    *,
+    usar_redondeo: object = None,
+    default: str = REDONDEO_ENTERO,
+) -> str:
+    """
+    Normaliza el modo de redondeo a uno de ('entero', 'exacto', 'tercios').
+    Soporta retrocompatibilidad con la bandera booleana `usar_redondeo`.
+    """
+    if isinstance(valor, bool):
+        return REDONDEO_ENTERO if valor else REDONDEO_EXACTO
+    if isinstance(valor, str):
+        low = valor.strip().lower()
+        if low in MODOS_REDONDEO_VALIDOS:
+            return low
+        if low in ("true", "1", "si", "sí", "on"):
+            return REDONDEO_ENTERO
+        if low in ("false", "0", "no", "off"):
+            return REDONDEO_EXACTO
+    if valor is None and usar_redondeo is not None:
+        return REDONDEO_ENTERO if normalizar_usar_redondeo(usar_redondeo, default=True) else REDONDEO_EXACTO
+    return default if default in MODOS_REDONDEO_VALIDOS else REDONDEO_ENTERO
 
 
 def redondear_2_decimales(numero: float | int | Decimal | None) -> float | None:
@@ -231,19 +264,67 @@ def redondear_2_decimales(numero: float | int | Decimal | None) -> float | None:
         return None
 
 
+def redondear_tercios(numero: float | int | Decimal | None) -> float | None:
+    """
+    Redondea una calificación al tercio más cercano (.00, .33, .66).
+    Regla de cortes (empate .50 sube a .66):
+    - frac < 1/6 (0.1666...) -> entero.00
+    - 1/6 <= frac < 0.5      -> entero.33
+    - 0.5 <= frac < 5/6      -> entero.66
+    - frac >= 5/6 (0.8333..) -> (entero + 1).00
+    """
+    if numero is None or isinstance(numero, bool):
+        return None
+    try:
+        d = Decimal(str(numero))
+        entero = int(d // 1)
+        frac = d - Decimal(entero)
+        if frac < Decimal(1) / Decimal(6):
+            res = Decimal(entero)
+        elif frac < Decimal("0.5"):
+            res = Decimal(entero) + Decimal("0.33")
+        elif frac < Decimal(5) / Decimal(6):
+            res = Decimal(entero) + Decimal("0.66")
+        else:
+            res = Decimal(entero + 1)
+        return float(res)
+    except (ValueError, TypeError, InvalidOperation):
+        return None
+
+
+def aplicar_redondeo(
+    numero: float | int | Decimal | None,
+    modo: object = REDONDEO_ENTERO,
+    *,
+    usar_redondeo: object = None,
+) -> int | float | None:
+    """Aplica el modo de redondeo indicado ('entero', 'exacto' o 'tercios')."""
+    if numero is None or isinstance(numero, bool):
+        return None
+    m = normalizar_modo_redondeo(modo, usar_redondeo=usar_redondeo)
+    if m == REDONDEO_ENTERO:
+        return math.floor(float(numero) + 0.5)
+    if m == REDONDEO_TERCIOS:
+        return redondear_tercios(numero)
+    return redondear_2_decimales(numero)
+
+
 def formatear_nota(
     valor: object,
     usar_redondeo: object = True,
     default: str = "-",
+    *,
+    modo_redondeo: object = None,
 ) -> str:
     """
-    Formatea una calificación según `usar_redondeo`:
-    - True: entero 1..10 (`floor(n + 0.5)`).
-    - False: 2 decimales fijos con coma decimal (ej. '6,67', '7,00', '10,00').
+    Formatea una calificación según `modo_redondeo` (o `usar_redondeo` legacy):
+    - 'entero' (o True): entero 1..10 (`floor(n + 0.5)`).
+    - 'exacto' (o False): 2 decimales fijos con coma decimal (ej. '6,67', '7,00', '10,00').
+    - 'tercios': redondeo a .00, .33 o .66 con coma decimal (ej. '7,33', '7,66', '8,00').
     """
     if valor is None or valor == "" or valor == "-":
         return default
-    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
+    modo = normalizar_modo_redondeo(modo_redondeo, usar_redondeo=usar_redondeo)
     try:
         if isinstance(valor, str):
             val_clean = valor.replace(",", ".").strip()
@@ -251,11 +332,16 @@ def formatear_nota(
                 return default
         else:
             val_clean = str(valor)
-        if usar_red:
+        if modo == REDONDEO_ENTERO:
             num = float(val_clean)
             entero = math.floor(num + 0.5)
             entero = max(1, min(10, entero))
             return str(entero)
+        if modo == REDONDEO_TERCIOS:
+            res = redondear_tercios(val_clean)
+            if res is None:
+                return default
+            return f"{res:.2f}".replace(".", ",")
         d = Decimal(val_clean).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return f"{d:.2f}".replace(".", ",")
     except (ValueError, TypeError, InvalidOperation):
@@ -265,14 +351,17 @@ def formatear_nota(
 def obtener_corte_aprobacion(
     desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT,
     usar_redondeo: object = True,
+    *,
+    modo_redondeo: object = None,
 ) -> float:
     """
     Retorna el punto de corte decimal de aprobación:
-    - Con redondeo: X + 0.50 (p. ej. 5 -> 5.50).
-    - Sin redondeo: X + 1.00 (p. ej. 5 -> 6.00).
+    - Con redondeo entero: X + 0.50 (p. ej. 5 -> 5.50).
+    - Con exacto o tercios: X + 1.00 (p. ej. 5 -> 6.00).
     """
     umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
-    if normalizar_usar_redondeo(usar_redondeo, default=True):
+    modo = normalizar_modo_redondeo(modo_redondeo, usar_redondeo=usar_redondeo)
+    if modo == REDONDEO_ENTERO:
         return umbral + 0.50
     return float(umbral + 1)
 
@@ -389,6 +478,8 @@ def formatear_criterio_resumen(
     desaprueba_hasta: object = DESAPRUEBA_HASTA_DEFAULT,
     usar_recuperatorio: object = True,
     usar_redondeo: object = True,
+    modo_redondeo_periodo: object = None,
+    modo_redondeo_anual: object = None,
     incluir_regimen: bool = True,
     incluir_corte: bool = False,
     incluir_redondeo: bool = True,
@@ -398,8 +489,10 @@ def formatear_criterio_resumen(
     umbral = normalizar_desaprueba_hasta(desaprueba_hasta)
     aprueba = umbral + 1
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
-    usar_red = normalizar_usar_redondeo(usar_redondeo, default=True)
-    corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
+    modo_per = normalizar_modo_redondeo(modo_redondeo_periodo, usar_redondeo=usar_redondeo)
+    modo_anu = normalizar_modo_redondeo(modo_redondeo_anual, default=modo_per)
+    usar_red = modo_per == REDONDEO_ENTERO
+    corte = obtener_corte_aprobacion(umbral, modo_redondeo=modo_per)
 
     partes: list[str] = []
     if incluir_regimen:
@@ -410,7 +503,19 @@ def formatear_criterio_resumen(
         escala += f" (corte {corte_str})"
     partes.append(escala)
     if incluir_redondeo:
-        partes.append("Redondeo estándar" if usar_red else "Sin redondeo (decimales)")
+        if modo_redondeo_periodo is None and modo_redondeo_anual is None:
+            partes.append("Redondeo estándar" if usar_red else "Sin redondeo (decimales)")
+        else:
+            etiquetas = {
+                REDONDEO_ENTERO: "Entero",
+                REDONDEO_EXACTO: "Exacto",
+                REDONDEO_TERCIOS: ".33/.66",
+            }
+            if modo_per == modo_anu:
+                partes.append(f"Redondeo: {etiquetas[modo_per]}")
+            else:
+                pref = "Cuat." if normalizar_regimen(regimen) == REGIMEN_CUATRIMESTRAL else "Trim."
+                partes.append(f"Redondeo: {pref} {etiquetas[modo_per]} · Anual {etiquetas[modo_anu]}")
     partes.append("Recup: Activado" if usar_rec else "Sin recuperatorio")
     return " · ".join(partes)
 
@@ -493,17 +598,17 @@ def parsear_fecha_para_orden(fecha_str: str) -> tuple[int, int, int]:
     return (0, 0, 0)
 
 
-# --- Novedades de actualización (SPEC-036 / SPEC-037) ---
-VERSION_NOVEDADES_ACTUAL = "2.3.0"
+# --- Novedades de actualización (SPEC-036 / SPEC-037 / v2.4.0) ---
+VERSION_NOVEDADES_ACTUAL = "2.4.0"
 K_ULTIMA_VERSION_NOVEDADES = "ultima_version_novedades_vista"
 
 NOVEDADES_VERSION_ACTUAL = [
     {
         "icono": "percent",
-        "titulo": "Redondeo opcional por curso",
+        "titulo": "Redondeo flexible por período y anual",
         "descripcion": (
-            "Elige en cada curso si deseas redondeo estándar al entero o promedios exactos "
-            "con 2 decimales (ej. 6,67) y corte exacto sin redondeo."
+            "Configurá por separado cómo redondear cada trimestre/cuatrimestre y el promedio anual: "
+            "Entero, Exacto (2 decimales) o Tercios (.33 / .66), con ejemplo en vivo."
         ),
     },
     {
