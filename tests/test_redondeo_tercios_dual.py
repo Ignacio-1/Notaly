@@ -176,3 +176,44 @@ class TestPersistenciaYDialogoDual:
         dlg._seleccionar_redondeo_anual(REDONDEO_TERCIOS)
         dlg._aplicar_cambios()
         assert capturado["args"] == (5, True, True, REDONDEO_ENTERO, REDONDEO_TERCIOS)
+
+
+class TestExportacionesDualTercios:
+    def test_exportaciones_txt_csv_pdf_con_criterio_dual_y_tercios(self, tmp_path):
+        from core.exportador import exportar_a_csv, exportar_a_pdf, exportar_a_texto
+
+        curso = {
+            "desaprueba_hasta": 5,
+            "usar_recuperatorio": True,
+            "usar_redondeo": True,
+            "modo_redondeo_periodo": REDONDEO_ENTERO,
+            "modo_redondeo_anual": REDONDEO_TERCIOS,
+            "alumnos": {
+                "1": {
+                    "nombre": "Perez, Ana",
+                    "trimestres": {
+                        "Primer trimestre": {"principales": [7, 7, 7], "extras": [], "recuperatorio": None},
+                        "Segundo trimestre": {"principales": [8, 8, 8], "extras": [], "recuperatorio": None},
+                        "Tercer trimestre": {"principales": [8, 8, 8], "extras": [], "recuperatorio": None},
+                    },
+                }
+            },
+        }
+
+        txt_path = tmp_path / "notas_dual.txt"
+        ok_txt, err_txt = exportar_a_texto(curso, str(txt_path), "2A")
+        assert ok_txt and err_txt is None
+        txt = txt_path.read_text(encoding="utf-8")
+        assert "Redondeo: Trim. Entero · Anual .33/.66" in txt
+        assert "NOTA FINAL TOTAL: 7,66" in txt
+
+        csv_path = tmp_path / "notas_dual.csv"
+        ok_csv, err_csv = exportar_a_csv(curso, str(csv_path))
+        assert ok_csv and err_csv is None
+        csv_txt = csv_path.read_text(encoding="utf-8-sig")
+        assert "7,66" in csv_txt
+
+        pdf_path = tmp_path / "notas_dual.pdf"
+        ok_pdf, err_pdf = exportar_a_pdf(curso, str(pdf_path), "2A", "Colegio Test")
+        assert ok_pdf and err_pdf is None
+        assert pdf_path.exists() and pdf_path.stat().st_size > 1000

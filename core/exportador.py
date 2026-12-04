@@ -169,6 +169,8 @@ def exportar_a_texto(
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
                     usar_redondeo=usar_red,
+                    modo_redondeo_periodo=criterio["modo_redondeo_periodo"],
+                    modo_redondeo_anual=criterio["modo_redondeo_anual"],
                 )
 
                 for indice, clave_periodo in enumerate(claves_periodos):
@@ -189,18 +191,18 @@ def exportar_a_texto(
 
                     prom_crudo = resultados["promedios_crudos_redondeados"][indice]
                     if prom_crudo is not None:
-                        f.write(f"    => {lbl_prom_periodo}: {formatear_nota(prom_crudo, usar_redondeo=usar_red)}\n")
+                        f.write(f"    => {lbl_prom_periodo}: {formatear_nota(prom_crudo, modo_redondeo=criterio['modo_redondeo_periodo'])}\n")
                     f.write("\n")
 
                 f.write("  RESUMEN FINAL:\n")
                 for indice, etiqueta in enumerate(etiquetas_periodos):
                     nota_final = resultados["notas_finales_redondeadas"][indice]
                     if nota_final is not None:
-                        f.write(f"    - Final {etiqueta}: {formatear_nota(nota_final, usar_redondeo=usar_red)}\n")
+                        f.write(f"    - Final {etiqueta}: {formatear_nota(nota_final, modo_redondeo=criterio['modo_redondeo_periodo'])}\n")
 
                 nota_total = resultados["nota_final_total_redondeada"]
                 if nota_total is not None:
-                    f.write(f"    => NOTA FINAL TOTAL: {formatear_nota(nota_total, usar_redondeo=usar_red)}\n")
+                    f.write(f"    => NOTA FINAL TOTAL: {formatear_nota(nota_total, modo_redondeo=criterio['modo_redondeo_anual'])}\n")
 
                 f.write("\n" + "=" * 60 + "\n\n")
 
@@ -261,6 +263,8 @@ def exportar_a_csv(
                     desaprueba_hasta=umbral,
                     usar_recuperatorio=usar_rec,
                     usar_redondeo=usar_red,
+                    modo_redondeo_periodo=criterio["modo_redondeo_periodo"],
+                    modo_redondeo_anual=criterio["modo_redondeo_anual"],
                 )
 
                 for indice, clave_periodo in enumerate(claves_periodos):
@@ -274,15 +278,15 @@ def exportar_a_csv(
                         row.append(formatear_nota_entera(valor_recuperatorio, default=""))
 
                     promedio_crudo_periodo = resultados["promedios_crudos_redondeados"][indice]
-                    row.append(formatear_nota(promedio_crudo_periodo, usar_redondeo=usar_red, default=""))
+                    row.append(formatear_nota(promedio_crudo_periodo, modo_redondeo=criterio["modo_redondeo_periodo"], default=""))
 
                 row.extend([
-                    formatear_nota(p, usar_redondeo=usar_red, default="")
+                    formatear_nota(p, modo_redondeo=criterio["modo_redondeo_periodo"], default="")
                     for p in resultados["notas_finales_redondeadas"][:len(claves_periodos)]
                 ])
 
                 nota_total = resultados["nota_final_total_redondeada"]
-                row.append(formatear_nota(nota_total, usar_redondeo=usar_red, default=""))
+                row.append(formatear_nota(nota_total, modo_redondeo=criterio["modo_redondeo_anual"], default=""))
                 writer.writerow(row)
 
         return True, None
@@ -545,7 +549,7 @@ def _exportar_notas_pdf_seccionado(
 
                 prom_crudo = res["promedios_crudos_redondeados"][p_idx]
                 pdf.set_text_color(220, 50, 50) if (prom_crudo is not None and prom_crudo < corte) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_prom, row_h, formatear_nota(prom_crudo, usar_redondeo=usar_red), border=1, align="C")
+                pdf.cell(w_prom, row_h, formatear_nota(prom_crudo, modo_redondeo=criterio['modo_redondeo_periodo']), border=1, align="C")
                 pdf.set_text_color(0, 0, 0)
 
                 if usar_rec:
@@ -555,7 +559,7 @@ def _exportar_notas_pdf_seccionado(
                 nota_final = res["notas_finales_redondeadas"][p_idx]
                 pdf.set_font("helvetica", "B", font_size)
                 pdf.set_text_color(220, 50, 50) if (nota_final is not None and nota_final < corte) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_final, row_h, formatear_nota(nota_final, usar_redondeo=usar_red), border=1, align="C")
+                pdf.cell(w_final, row_h, formatear_nota(nota_final, modo_redondeo=criterio['modo_redondeo_periodo']), border=1, align="C")
                 pdf.set_font("helvetica", "", font_size)
                 pdf.set_text_color(0, 0, 0)
                 pdf.ln()
@@ -602,12 +606,12 @@ def _exportar_notas_pdf_seccionado(
             notas_per = res["notas_finales_redondeadas"][:len(claves_periodos)]
             for nf in notas_per:
                 pdf.set_text_color(220, 50, 50) if (nf is not None and nf < corte) else pdf.set_text_color(0, 0, 0)
-                pdf.cell(w_per_f, row_h, formatear_nota(nf, usar_redondeo=usar_red), border=1, align="C")
+                pdf.cell(w_per_f, row_h, formatear_nota(nf, modo_redondeo=criterio["modo_redondeo_periodo"]), border=1, align="C")
 
             nota_total = res["nota_final_total_redondeada"]
             pdf.set_font("helvetica", "B", font_size)
             pdf.set_text_color(220, 50, 50) if (nota_total is not None and nota_total < corte) else pdf.set_text_color(0, 0, 0)
-            pdf.cell(w_tot_f, row_h, formatear_nota(nota_total, usar_redondeo=usar_red), border=1, align="C")
+            pdf.cell(w_tot_f, row_h, formatear_nota(nota_total, modo_redondeo=criterio['modo_redondeo_anual']), border=1, align="C")
 
             if all(nf is not None for nf in notas_per) and nota_total is not None:
                 if nota_total >= corte:
@@ -757,7 +761,7 @@ def exportar_a_pdf(
 
                         prom_crudo = resultados["promedios_crudos_redondeados"][indice]
                         pdf.set_text_color(220, 50, 50) if prom_crudo is not None and prom_crudo < corte else pdf.set_text_color(0, 0, 0)
-                        pdf.cell(col_widths["t_pr"], row_height, formatear_nota(prom_crudo, usar_redondeo=usar_red), border=1, align="C")
+                        pdf.cell(col_widths["t_pr"], row_height, formatear_nota(prom_crudo, modo_redondeo=criterio['modo_redondeo_periodo']), border=1, align="C")
                         pdf.set_text_color(0, 0, 0)
 
                         if usar_rec:
@@ -767,12 +771,12 @@ def exportar_a_pdf(
                     for indice in range(len(claves_periodos)):
                         nota_final = resultados["notas_finales_redondeadas"][indice]
                         pdf.set_text_color(220, 50, 50) if nota_final is not None and nota_final < corte else pdf.set_text_color(0, 0, 0)
-                        pdf.cell(col_widths["f_p"], row_height, formatear_nota(nota_final, usar_redondeo=usar_red), border=1, align="C")
+                        pdf.cell(col_widths["f_p"], row_height, formatear_nota(nota_final, modo_redondeo=criterio['modo_redondeo_periodo']), border=1, align="C")
 
                     nota_total = resultados["nota_final_total_redondeada"]
                     pdf.set_text_color(220, 50, 50) if nota_total is not None and nota_total < corte else pdf.set_text_color(0, 0, 0)
                     pdf.set_font("helvetica", "B", font_size)
-                    pdf.cell(col_widths["f_t"], row_height, formatear_nota(nota_total, usar_redondeo=usar_red), border=1, align="C")
+                    pdf.cell(col_widths["f_t"], row_height, formatear_nota(nota_total, modo_redondeo=criterio['modo_redondeo_anual']), border=1, align="C")
                     pdf.set_font("helvetica", "", font_size)
                     pdf.set_text_color(0, 0, 0)
 
@@ -1202,7 +1206,7 @@ def formatear_notas_trimestre_whatsapp(
                 cant_desap += 1
                 notas_finales_validas.append(nota_final)
 
-            nota_final_str = formatear_nota(nota_final, usar_redondeo=usar_red)
+            nota_final_str = formatear_nota(nota_final, modo_redondeo=criterio['modo_redondeo_periodo'])
             lineas.append(f"   • {detalle} ➔ {emoji} *Final: {nota_final_str}*")
         lineas.append("")
 
@@ -1290,7 +1294,7 @@ def formatear_notas_anual_whatsapp(
         total = calcs["nota_final_total_redondeada"]
 
         segmentos = [
-            f"{prefijo}{i + 1}: {formatear_nota(nf, usar_redondeo=usar_red, default='--')}"
+            f"{prefijo}{i + 1}: {formatear_nota(nf, modo_redondeo=criterio['modo_redondeo_periodo'], default='--')}"
             for i, nf in enumerate(notas_activas)
         ]
 
@@ -1303,13 +1307,13 @@ def formatear_notas_anual_whatsapp(
                 emoji = "🔴"
                 condicion = "(Desaprobado)"
                 cant_desap += 1
-            total_str = formatear_nota(total, usar_redondeo=usar_red)
+            total_str = formatear_nota(total, modo_redondeo=criterio["modo_redondeo_anual"])
             estado_al = f"{emoji} *Final: {total_str}* {condicion}"
             notas_finales_validas.append(total)
         else:
             cant_pend += 1
             if total is not None:
-                total_str = formatear_nota(total, usar_redondeo=usar_red)
+                total_str = formatear_nota(total, modo_redondeo=criterio["modo_redondeo_anual"])
                 notas_finales_validas.append(total)
             else:
                 total_str = "-"
