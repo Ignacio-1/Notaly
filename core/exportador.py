@@ -472,6 +472,8 @@ def _exportar_notas_pdf_seccionado(
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
             usar_redondeo=usar_red,
+            modo_redondeo_periodo=criterio["modo_redondeo_periodo"],
+            modo_redondeo_anual=criterio["modo_redondeo_anual"],
         )
 
     if paginado:
@@ -1177,6 +1179,8 @@ def formatear_notas_trimestre_whatsapp(
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
             usar_redondeo=usar_red,
+            modo_redondeo_periodo=criterio["modo_redondeo_periodo"],
+            modo_redondeo_anual=criterio["modo_redondeo_anual"],
         )
         nota_final = calcs["notas_finales_redondeadas"][indice_trimestre]
 
@@ -1278,6 +1282,8 @@ def formatear_notas_anual_whatsapp(
             desaprueba_hasta=umbral,
             usar_recuperatorio=usar_rec,
             usar_redondeo=usar_red,
+            modo_redondeo_periodo=criterio["modo_redondeo_periodo"],
+            modo_redondeo_anual=criterio["modo_redondeo_anual"],
         )
 
         notas_activas = calcs["notas_finales_redondeadas"][:len(claves_periodos)]
