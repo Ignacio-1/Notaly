@@ -491,8 +491,10 @@ def formatear_criterio_resumen(
     usar_rec = normalizar_usar_recuperatorio(usar_recuperatorio, default=True)
     modo_per = normalizar_modo_redondeo(modo_redondeo_periodo, usar_redondeo=usar_redondeo)
     modo_anu = normalizar_modo_redondeo(modo_redondeo_anual, default=modo_per)
-    usar_red = modo_per == REDONDEO_ENTERO
-    corte = obtener_corte_aprobacion(umbral, modo_redondeo=modo_per)
+    usar_red = normalizar_usar_redondeo(usar_redondeo, default=(modo_per == REDONDEO_ENTERO))
+    if modo_redondeo_periodo is not None and modo_per == modo_anu:
+        usar_red = modo_per == REDONDEO_ENTERO
+    corte = obtener_corte_aprobacion(umbral, usar_redondeo=usar_red)
 
     partes: list[str] = []
     if incluir_regimen:
