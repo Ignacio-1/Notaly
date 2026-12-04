@@ -1700,6 +1700,8 @@ def exportar_estadisticas_a_pdf(
         )
         usar_rec_meta = normalizar_usar_recuperatorio(criterio_meta.get("usar_recuperatorio"), default=True)
         usar_red_meta = normalizar_usar_redondeo(criterio_meta.get("usar_redondeo"), default=True)
+        modo_per_meta = criterio_meta.get("modo_redondeo_periodo")
+        modo_anu_meta = criterio_meta.get("modo_redondeo_anual")
         criterios_hetero = bool(
             rendimiento_meta.get("criterios_heterogeneos")
             or rendimiento_meta.get("umbrales_heterogeneos")
@@ -1714,6 +1716,8 @@ def exportar_estadisticas_a_pdf(
                     desaprueba_hasta=umbral_meta,
                     usar_recuperatorio=usar_rec_meta,
                     usar_redondeo=usar_red_meta,
+                    modo_redondeo_periodo=modo_per_meta,
+                    modo_redondeo_anual=modo_anu_meta,
                     incluir_corte=True,
                 )
             )
@@ -1733,6 +1737,8 @@ def exportar_estadisticas_a_pdf(
                         desaprueba_hasta=umbral_meta,
                         usar_recuperatorio=usar_rec_meta,
                         usar_redondeo=usar_red_meta,
+                        modo_redondeo_periodo=modo_per_meta,
+                        modo_redondeo_anual=modo_anu_meta,
                         incluir_corte=True,
                     )
                 )
